@@ -1,30 +1,19 @@
 # Releasing inboxctl
 
-GitHub Actions owns the release. The pipeline is split at every expensive or
-externally fallible boundary, so a failure resumes from the artifact before
-it:
-
-1. the version job reads the series from `Cargo.toml` and the tags, tests
-   and Clippy run through `rust-checks.yml`, and the build job compiles the
-   app exactly once and saves `inboxctl-build.zip`;
-2. the signing job restores that app and puts the Developer ID signature on
-   it without compiling, saving `inboxctl-signed.zip`;
-3. the notarization job restores the signed app, notarizes and staples it,
-   and saves the finished `inboxctl.zip` with its checksum;
-4. the disk-image job wraps the stapled app in `inboxctl.dmg`, signs,
-   notarizes and staples the image itself. The window it opens to, the
-   picture behind it (`assets/dmg-background@2x.png`) and where the two
-   icons sit are a `.DS_Store` written by `dev/dsstore.rb`, so no Finder
-   and no login session is needed on the runner;
-5. the last job publishes the Mac ZIP and DMG, the Linux archive and their
-   checksums on GitHub Releases.
-
-Use **Re-run failed jobs**, not **Re-run all jobs**: stage artifacts stay on
-the run, so a failed notarization starts from the signed app, with no rebuild.
-
 Add the CI label to a pull request to run tests and Clippy on Linux.
-Release pushes also run both checks. Only the Mac build, signing,
-notarization and disk image jobs use macOS.
+A push to `release` runs both checks and starts the GitHub Actions release.
+
+1. Linux assigns the version and builds the Linux archive. macOS compiles
+   the two Mac binaries and uploads them together.
+2. Linux assembles the app and runs `dev/sign_release.sh` with rcodesign
+   to sign, notarize and staple the bundle before creating the ZIP.
+3. macOS checks the extracted app with Gatekeeper and creates the unsigned
+   disk image with the Finder layout from `dev/dmg_window.rb`.
+4. Linux signs, notarizes and staples the disk image with the same script.
+5. macOS verifies the disk image and its contents. Linux publishes the ZIP,
+   DMG, Linux archive and checksums to GitHub Releases.
+
+Use **Re-run failed jobs** to reuse the artifacts from completed jobs.
 
 ## Versions
 
@@ -102,7 +91,7 @@ DRY_RUN=1 task ci:secrets  # only check the vault
 ```
 
 `ci:secrets` also mints `APPLE_KEYCHAIN_PASSWORD`, the password of the
-throwaway keychain CI imports into; it is generated on every sync and kept
+throwaway keychain the signing canary uses; it is generated on every sync and kept
 nowhere. Re-run the task after rotating anything in the vault.
 
 `OP_VAULT=`, `OP_ITEM=`, `GH_REPOSITORY=` and `GH_ENVIRONMENT=` override the
@@ -110,18 +99,9 @@ defaults.
 
 ### The signing canary
 
-**Actions > Signing canary > Run workflow** does the signing half on its
-own: it imports the Developer ID certificate the way the release does,
-prints what the keychain and both search lists then hold, and signs one
-small binary. No build, no notarization, no upload, no tag, and it takes
-seconds. Use it to answer a certificate or keychain question instead of
-spending an hour of release on the answer. It reads the same `production`
-secrets, so a required reviewer on that environment gates it too, and its
-cleanup prunes the shared search list the way the release does.
-
-Optionally add a required reviewer to the `production` environment under
-**Settings > Environments**: the signing, notarization and disk-image jobs
-wait for approval, the build does not.
+**Actions > Signing canary > Run workflow** checks the Developer ID certificate
+with the native macOS keychain. The release uses rcodesign on Linux.
+Both workflows read credentials from the `production` environment.
 
 ## Day-to-day release
 
