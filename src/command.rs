@@ -349,6 +349,12 @@ pub fn run_with_input(
 
     let (status, ended) = wait_for(&mut child, timeout, cancel);
 
+    // A shell's descendants can keep the pipes open after the shell dies.
+    // Interrupted runs discard output, so don't wait for EOF on those pipes.
+    if ended != End::Exited {
+        return Ok(Ran { status, stdout: Vec::new(), stderr: Vec::new(), ended });
+    }
+
     if let Some(writer) = writing.take() {
         let _ = writer.join();
     }

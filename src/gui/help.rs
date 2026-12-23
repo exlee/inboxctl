@@ -355,39 +355,41 @@ mod tests {
     #[test]
     fn the_key_list_names_the_keys_the_configuration_binds() {
         let list = shortcuts(&keymap("[keys]\npage_forward = \"Ctrl-D\"\n[keys.mark]\nread = \"x\"\n"));
-        let row = |description: &str| {
+        let row = |command: &str| {
+            let (_, description) = crate::labels::help::SHORTCUTS.lines()
+                .filter_map(split_row)
+                .find(|(keys, _)| *keys == command)?;
             list.lines()
                 .filter_map(split_row)
                 .find(|(_, text)| *text == description)
                 .map(|(keys, _)| keys.to_string())
         };
-        assert_eq!(row("Mark read").as_deref(), Some("m x"));
-        assert_eq!(row("Page forward in message list").as_deref(), Some("Ctrl-D, PgDn"));
-        assert_eq!(row("Mark unread").as_deref(), Some("m u"));
+        assert_eq!(row("{mark.read}").as_deref(), Some("m x"));
+        assert_eq!(row("{page_forward}, PgDn").as_deref(), Some("Ctrl-D, PgDn"));
+        assert_eq!(row("{mark.unread}").as_deref(), Some("m u"));
     }
 
     #[test]
     fn a_command_with_no_key_leaves_the_list_with_its_continuation() {
-        let list = shortcuts(&keymap("[keys.folder]\nhide = \"\"\n"));
-        assert!(!list.contains("Hide the selected folder"), "{list}");
-        assert!(!list.contains("still synchronizes"), "{list}");
-        // The row after it is a row, not a continuation.
-        assert!(list.contains("leaves the store on the next pass"));
-        assert!(list.contains("Ignore the selected folder"));
+        let keys = keymap("[keys.folder]\nhide = \"\"\n");
+        let keep = "Folders\n{folder.ignore}  Ignore\n    Second continuation";
+        let rows = "Folders\n{folder.hide}  Hide\n    First continuation\n{folder.ignore}  Ignore\n    Second continuation";
+        assert_eq!(bound(rows, &keys), bound(keep, &Keymap::default()));
     }
 
     #[test]
     fn a_continuation_is_indented_under_its_description() {
         let list = shortcuts(&Keymap::default());
-        let line = list.lines().find(|line| line.contains("still synchronizes")).expect("a continued row");
+        let line = list.lines().find(|line| line.starts_with(' ')).expect("a continued row");
         assert_eq!(line.chars().take_while(|c| *c == ' ').count(), KEYS_WIDTH, "{line:?}");
     }
 
     #[test]
     fn a_prefix_with_no_key_takes_its_whole_sequence_out() {
-        let list = shortcuts(&keymap("[keys.new]\nprefix = \"\"\n"));
-        assert!(!list.contains("Reply to the open message"), "{list}");
-        assert!(list.contains("Mark read"));
+        let keys = keymap("[keys.new]\nprefix = \"\"\n");
+        let keep = "Commands\n{mark.read}  Read";
+        let rows = "Commands\n{new.reply}  Reply\n{new.forward}  Forward\n{mark.read}  Read";
+        assert_eq!(bound(rows, &keys), bound(keep, &Keymap::default()));
     }
 
     #[test]
