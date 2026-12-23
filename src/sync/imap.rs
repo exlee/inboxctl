@@ -110,6 +110,7 @@ pub fn fetch_new_on_session_with_progress(
 
 /// CONDSTORE-aware variant. Once a previous mod-sequence is available, only
 /// messages whose flags changed after it are returned by the server.
+#[expect(clippy::too_many_arguments, reason = "Keep the public imap_client fetch signature stable")]
 pub fn fetch_new_on_session_with_progress_condstore(
     session: &mut ImapSession,
     folder: &str,

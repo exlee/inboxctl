@@ -3,6 +3,8 @@
 
 use super::*;
 
+type JmapCheckpoint = (String, Option<String>);
+
 impl EmailStore {
     /// Last sync position for a folder: the newest UIDVALIDITY seen and the
     /// lowest/highest UIDs stored under it. `None` if the folder was never
@@ -297,7 +299,7 @@ impl EmailStore {
 
     pub(crate) fn jmap_checkpoint(
         &self, account: &str,
-    ) -> Result<Option<(String, Option<String>)>, Box<dyn Error>> {
+    ) -> Result<Option<JmapCheckpoint>, Box<dyn Error>> {
         let state = self
             .conn
             .query_row(
