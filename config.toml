@@ -273,6 +273,10 @@ bug_report = "B"
 ##: `*` matches any sequence (including `/`); `?` matches one character.
 #: ignored_folders = ["Spam", "Trash", "Archive/Old*"]
 
+##: IMAP and JMAP only. Download mail received on or after this date.
+##: Leave unset for all mail. Previously downloaded mail stays on the device.
+#: sync_after = 2025-01-01
+
 ##: Hide matching folders from the list while keeping their mail synchronized
 ##: and searchable. Uses the same globs as ignored_folders.
 #: [accounts.ui]

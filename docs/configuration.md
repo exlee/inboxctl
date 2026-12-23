@@ -356,6 +356,7 @@ One block per account.
 | `enabled`         | boolean          | `true`     | `false` leaves the account configured but unsynchronized. |
 | `aliases`         | array of strings | `[]`       | Further addresses this account may send as. |
 | `ignored_folders` | array of globs   | `[]`       | Folders neither synchronized nor listed. Still move targets, and mail that ends up in one is filed, tagged and counted by no rule. |
+| `sync_after`      | date             | unset      | Download IMAP and JMAP mail received on or after the date, e.g. `sync_after = 2025-01-01`. Omit for all mail. Previously downloaded mail stays on the device. |
 | `copy_to_sent`    | boolean          | `true`     | Puts a copy of each message sent from the account into its Sent folder: the one the server flags `\Sent`, or the one named like it. `false` for a server that files sent mail itself, as Gmail does. IMAP accounts only. |
 | `incoming`        | table            | required   | |
 | `outgoing`        | table            | required   | |

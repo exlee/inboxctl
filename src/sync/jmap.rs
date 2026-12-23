@@ -84,21 +84,33 @@ pub fn sync_account(
     };
     on_progress(summary)?;
 
-    match store.jmap_state(&account.name)? {
-        Some(state) => match client.email_changes(&state) {
+    let after = account.sync_after.map(|date| date.to_string());
+    let mut enumerate = true;
+    let mut next_state = None;
+    if let Some((state, previous)) = store.jmap_checkpoint(&account.name)? {
+        match client.email_changes(&state) {
             Ok(changes) => {
-                sync_delta(store, account, client, &map, changes, &mut summary, &mut on_progress)?
+                // Replay pending changes even when widening the date range.
+                enumerate = after < previous;
+                next_state = Some(changes.new_state.clone());
+                sync_delta(store, account, client, &map, changes, &mut summary, &mut on_progress)?;
             }
             // The server forgot this state (cannotCalculateChanges); the only
             // recovery is enumerating everything again.
             Err(error) if error.to_string().contains("cannotCalculateChanges") => {
                 crate::debug_log!("{}", crate::labels::diagnostics::jmap_server_cannot_resume_from_stored(&account.name));
-                sync_initial(store, account, client, &map, kept.len(), &mut summary, &mut on_progress)?
             }
             Err(error) => return Err(error),
-        },
-        None => sync_initial(store, account, client, &map, kept.len(), &mut summary, &mut on_progress)?,
+        }
     }
+    let state = match next_state {
+        Some(state) => state,
+        None => client.email_state()?,
+    };
+    if enumerate {
+        sync_initial(store, account, client, &map, kept.len(), &mut summary, &mut on_progress)?;
+    }
+    store.set_jmap_checkpoint(&account.name, &state, after)?;
 
     // Applying the delta may have found the server contradicting a mark it
     // had already been sent — keywords fetched before the push landed, or a
@@ -126,7 +138,6 @@ fn sync_initial(
     summary: &mut SyncSummary,
     on_progress: &mut impl FnMut(SyncSummary) -> Result<(), Box<dyn Error>>,
 ) -> Result<(), Box<dyn Error>> {
-    let state = client.email_state()?;
     summary.full = true;
     crate::debug_log!("{}", crate::labels::diagnostics::initial_jmap_sync_mailbox_es(mailbox_count));
 
@@ -141,7 +152,7 @@ fn sync_initial(
     for (mailbox_id, path) in ordered {
         let mut position = 0;
         loop {
-            let page = client.query_mailbox(mailbox_id, position)?;
+            let page = client.query_mailbox(mailbox_id, position, account.sync_after)?;
             if page.is_empty() {
                 break;
             }
@@ -168,7 +179,6 @@ fn sync_initial(
         on_progress(*summary)?;
     }
 
-    store.set_jmap_state(&account.name, &state)?;
     Ok(())
 }
 
@@ -227,6 +237,10 @@ fn sync_delta(
                 {
                     summary.refreshed_flags += 1;
                 }
+                _ if account.sync_after.is_some() && meta.received_at.is_none() => {
+                    return Err("The JMAP server omitted the delivery date. Try syncing again.".into());
+                }
+                _ if meta.received_at < account.sync_after => continue,
                 _ => fresh.push(meta.clone()),
             }
         }
@@ -234,7 +248,6 @@ fn sync_delta(
         on_progress(*summary)?;
     }
 
-    store.set_jmap_state(&account.name, &changes.new_state)?;
     Ok(())
 }
 

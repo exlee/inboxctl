@@ -25,6 +25,9 @@ pub struct Account {
     /// nor shown. `*` matches any sequence and `?` matches one character.
     #[serde(default)]
     pub ignored_folders: Vec<String>,
+    /// Earliest delivery date to download over IMAP or JMAP, inclusive.
+    #[serde(default, alias = "sync-after", deserialize_with = "sync_date")]
+    pub sync_after: Option<chrono::NaiveDate>,
     #[serde(default = "default_true")]
     pub enabled: bool,
     /// Whether a downloaded message stays in the POP3 mailbox. Leaving it
@@ -66,6 +69,13 @@ pub struct AccountUi {
     /// Patterns that also match [`Account::ignored_folders`] stay ignored.
     #[serde(default)]
     pub hidden_folders: Vec<String>,
+}
+
+fn sync_date<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<chrono::NaiveDate>, D::Error> {
+    let date = toml::value::Date::deserialize(input)?;
+    chrono::NaiveDate::from_ymd_opt(date.year.into(), date.month.into(), date.day.into())
+        .map(Some)
+        .ok_or_else(|| serde::de::Error::custom("Enter a valid date for sync_after."))
 }
 
 pub(crate) fn default_true() -> bool {

@@ -292,22 +292,35 @@ impl EmailStore {
 
     /// Last committed account-wide JMAP Email state token.
     pub fn jmap_state(&self, account: &str) -> Result<Option<String>, Box<dyn Error>> {
+        Ok(self.jmap_checkpoint(account)?.map(|(state, _)| state))
+    }
+
+    pub(crate) fn jmap_checkpoint(
+        &self, account: &str,
+    ) -> Result<Option<(String, Option<String>)>, Box<dyn Error>> {
         let state = self
             .conn
             .query_row(
-                "SELECT email_state FROM jmap_sync_state WHERE account = ?1",
+                "SELECT email_state, sync_after FROM jmap_sync_state WHERE account = ?1",
                 params![account],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
         Ok(state)
     }
 
     pub fn set_jmap_state(&mut self, account: &str, state: &str) -> Result<(), Box<dyn Error>> {
+        self.set_jmap_checkpoint(account, state, None)
+    }
+
+    pub(crate) fn set_jmap_checkpoint(
+        &mut self, account: &str, state: &str, sync_after: Option<String>,
+    ) -> Result<(), Box<dyn Error>> {
         self.conn.execute(
-            "INSERT INTO jmap_sync_state (account, email_state) VALUES (?1, ?2)
-             ON CONFLICT(account) DO UPDATE SET email_state = excluded.email_state",
-            params![account, state],
+            "INSERT INTO jmap_sync_state (account, email_state, sync_after) VALUES (?1, ?2, ?3)
+             ON CONFLICT(account) DO UPDATE SET email_state = excluded.email_state,
+                                               sync_after = excluded.sync_after",
+            params![account, state, sync_after],
         )?;
         Ok(())
     }

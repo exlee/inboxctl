@@ -274,7 +274,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_pop3_ids_uid ON pop3_ids(account, uid);
 -- JMAP Email state is one token per account, not per folder.
 CREATE TABLE IF NOT EXISTS jmap_sync_state (
     account      TEXT PRIMARY KEY COLLATE NOCASE,
-    email_state  TEXT NOT NULL
+    email_state  TEXT NOT NULL,
+    sync_after   TEXT
 );
 
 -- `seen_*` are harvested from the messages and rebuilt by every reap;
@@ -512,6 +513,9 @@ pub(super) fn migrate(
     conn.execute_batch(FTS_CONTENT_VIEW)?;
     if !set_aside.is_empty() {
         refill_by_account_name(conn, &set_aside, account_ids)?;
+    }
+    if !has_column(conn, "jmap_sync_state", "sync_after")? {
+        conn.execute("ALTER TABLE jmap_sync_state ADD COLUMN sync_after TEXT", [])?;
     }
     // Migration for stores whose `thread` keys predate `age` in key rules.
     let _ = conn.execute("ALTER TABLE thread_key_scan ADD COLUMN scanned_at INTEGER", []);

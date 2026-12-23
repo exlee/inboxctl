@@ -549,6 +549,7 @@ fn backfill_folder(
         false,
         None,
         SyncScope::Backfill,
+        account.sync_after,
         &mut |uidvalidity, batch| {
             downloaded += commit_batch(store, account, folder, uidvalidity, batch)?;
             on_progress(SyncSummary {
@@ -609,6 +610,7 @@ fn sync_folder_latest(
         supports_condstore,
         changed_since,
         SyncScope::Latest,
+        account.sync_after,
         &mut |uidvalidity, batch| {
             downloaded += commit_batch(store, account, folder, uidvalidity, batch)?;
             on_progress(SyncSummary {

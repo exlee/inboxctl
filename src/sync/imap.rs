@@ -104,7 +104,7 @@ pub fn fetch_new_on_session_with_progress(
     on_batch: &mut OnBatch,
 ) -> Result<SyncFetch, Box<dyn Error>> {
     fetch_new_on_session_with_progress_condstore(
-        session, folder, known, false, None, scope, on_batch,
+        session, folder, known, false, None, scope, None, on_batch,
     )
 }
 
@@ -117,6 +117,7 @@ pub fn fetch_new_on_session_with_progress_condstore(
     condstore: bool,
     changed_since: Option<u64>,
     scope: SyncScope,
+    sync_after: Option<chrono::NaiveDate>,
     on_batch: &mut OnBatch,
 ) -> Result<SyncFetch, Box<dyn Error>> {
     let mailbox = session.select(folder)?;
@@ -139,19 +140,30 @@ pub fn fetch_new_on_session_with_progress_condstore(
             crate::debug_log!("{}", crate::labels::diagnostics::uidvalidity_changed_stored_uids_void(state.uidvalidity, uidvalidity));
         }
     let window = known.filter(|state| state.uidvalidity == uidvalidity);
+    let since = sync_after
+        .map(|date| format!(" SINCE {}", date.format("%d-%b-%Y")))
+        .unwrap_or_default();
     let mut result = match (scope, window) {
         (SyncScope::Latest, Some(state)) => fetch_above_window(
             session,
             state.max_uid,
             uidvalidity,
             changed_since.filter(|_| same_incarnation),
+            &since,
             on_batch,
         )?,
         // Nothing usable stored: take the newest messages and leave the
         // rest of the folder to the backfill pass.
+        (SyncScope::Latest, None) if !since.is_empty() && total > 0 => {
+            let mut uids: Vec<_> = session.uid_search(since.trim_start())?.into_iter().collect();
+            uids.sort_unstable();
+            let first = uids.len().saturating_sub(LATEST_FIRST_WINDOW as usize);
+            let messages = download_uids(session, &uids[first..], uidvalidity, on_batch)?;
+            SyncFetch { full: messages.len() == total as usize, messages, ..empty_fetch() }
+        }
         (SyncScope::Latest, None) => fetch_first_window(session, total, uidvalidity, on_batch)?,
         (SyncScope::Backfill, Some(state)) => {
-            fetch_below_window(session, state.min_uid, uidvalidity, on_batch)?
+            fetch_below_window(session, state.min_uid, uidvalidity, &since, on_batch)?
         }
         // A folder the latest pass has not seeded yet has no window to walk
         // down from. One of its passes will, and this one comes back later.
@@ -240,6 +252,7 @@ fn fetch_above_window(
     max_uid: u32,
     uidvalidity: u32,
     changed_since: Option<u64>,
+    since: &str,
     on_batch: &mut OnBatch,
 ) -> Result<SyncFetch, Box<dyn Error>> {
     let mut missing = Vec::new();
@@ -249,7 +262,7 @@ fn fetch_above_window(
         // end of the mailbox.
         missing.extend(
             session
-                .uid_search(query)?
+                .uid_search(format!("{query}{since}"))?
                 .into_iter()
                 .filter(|&uid| uid > max_uid),
         );
@@ -286,13 +299,14 @@ fn fetch_below_window(
     session: &mut ImapSession,
     min_uid: u32,
     uidvalidity: u32,
+    since: &str,
     on_batch: &mut OnBatch,
 ) -> Result<SyncFetch, Box<dyn Error>> {
     let mut missing = Vec::new();
     if let Some(query) = below_window_query(min_uid) {
         missing.extend(
             session
-                .uid_search(query)?
+                .uid_search(format!("{query}{since}"))?
                 .into_iter()
                 .filter(|&uid| uid < min_uid),
         );

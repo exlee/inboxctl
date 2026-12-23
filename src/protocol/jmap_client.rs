@@ -40,6 +40,7 @@ pub struct JmapMailbox {
 
 #[derive(Debug, Clone)]
 pub struct EmailMeta {
+    pub received_at: Option<chrono::NaiveDate>,
     pub id: String,
     pub blob_id: String,
     pub size_bytes: u64,
@@ -246,12 +247,17 @@ impl JmapClient {
         &self,
         mailbox_id: &str,
         position: usize,
+        sync_after: Option<chrono::NaiveDate>,
     ) -> Result<Vec<String>, Box<dyn Error>> {
+        let mut filter = json!({ "inMailbox": mailbox_id });
+        if let Some(date) = sync_after {
+            filter["after"] = json!(format!("{date}T00:00:00Z"));
+        }
         let arguments = self.call(
             "Email/query",
             json!({
                 "accountId": self.account,
-                "filter": { "inMailbox": mailbox_id },
+                "filter": filter,
                 "sort": [{ "property": "receivedAt", "isAscending": false }],
                 "position": position,
                 "limit": QUERY_CHUNK,
@@ -270,7 +276,7 @@ impl JmapClient {
             json!({
                 "accountId": self.account,
                 "ids": ids,
-                "properties": ["id", "blobId", "size", "keywords", "mailboxIds"],
+                "properties": ["id", "blobId", "size", "keywords", "mailboxIds", "receivedAt"],
             }),
         )?;
         let list = arguments
@@ -537,6 +543,9 @@ fn parse_email_meta(entry: &Value) -> Result<EmailMeta, Box<dyn Error>> {
         })
     };
     Ok(EmailMeta {
+        received_at: entry.get("receivedAt").and_then(Value::as_str)
+            .map(chrono::DateTime::parse_from_rfc3339).transpose()?
+            .map(|date| date.naive_utc().date()),
         id: required_str(entry, "id")?.to_string(),
         blob_id: required_str(entry, "blobId")?.to_string(),
         size_bytes: entry.get("size").and_then(Value::as_u64).unwrap_or(0),
