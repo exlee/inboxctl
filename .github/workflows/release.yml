@@ -151,7 +151,7 @@ jobs:
   build:
     name: Compile Mac binaries
     needs: version
-    runs-on: macos-26
+    runs-on: &mac-runner ${{ github.ref == 'refs/heads/release' && fromJSON('["self-hosted","macOS","ARM64","inboxctl-rust"]') || 'macos-26' }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -255,7 +255,7 @@ jobs:
   image:
     name: Verify Mac app and create disk image
     needs: [version, sign]
-    runs-on: macos-26
+    runs-on: *mac-runner
     timeout-minutes: 15
     permissions:
       contents: read
@@ -356,7 +356,7 @@ jobs:
   verify:
     name: Verify signed disk image
     needs: [version, dmg]
-    runs-on: macos-26
+    runs-on: *mac-runner
     timeout-minutes: 10
     permissions:
       contents: read
