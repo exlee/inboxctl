@@ -5,7 +5,7 @@
 //! Everything the window needs from the operating system itself lives
 //! behind `platform`: the menu bar, the Dock icon, the clipboard, the file
 //! panels, the native HTML view. That module is `macos` on a macOS build
-//! and `portable`, which answers with nothing, everywhere else.
+//! and `portable` everywhere else.
 
 mod about;
 mod app;

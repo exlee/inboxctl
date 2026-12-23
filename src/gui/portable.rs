@@ -1,6 +1,4 @@
-//! The platform module for a build that has no platform code yet: the
-//! names `super::macos` offers, answering with nothing. A Windows or Linux
-//! port replaces this module, and the callers stay as they are.
+//! Platform services outside macOS, with stubs for unsupported features.
 
 use crate::settings::config::AltGr;
 use winit::event_loop::EventLoopBuilder;
@@ -35,6 +33,51 @@ pub fn window_attributes(attributes: WindowAttributes, _altgr: AltGr) -> WindowA
 
 pub fn set_option_as_alt(_window: &Window, _altgr: AltGr) {}
 
+#[cfg(target_os = "linux")]
+pub mod clipboard {
+    use arboard::{Clipboard, Error};
+    use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+    use std::cell::RefCell;
+
+    // Keep the selection owner alive between events so other apps can paste.
+    thread_local! {
+        static CLIPBOARD: RefCell<Option<Clipboard>> = const { RefCell::new(None) };
+    }
+
+    fn with_clipboard<T>(action: impl FnOnce(&mut Clipboard) -> Result<T, Error>) -> Option<T> {
+        CLIPBOARD.with_borrow_mut(|slot| {
+            if slot.is_none() {
+                *slot = Clipboard::new().ok();
+            }
+            action(slot.as_mut()?).ok()
+        })
+    }
+
+    pub fn read_text() -> Option<String> {
+        with_clipboard(Clipboard::get_text)
+    }
+
+    pub fn write_text(text: &str) {
+        let _ = with_clipboard(|clipboard| clipboard.set_text(text));
+    }
+
+    #[cfg_attr(test, allow(dead_code))]
+    pub fn read_image() -> Option<(String, Vec<u8>)> {
+        let image = with_clipboard(Clipboard::get_image)?;
+        let mut bytes = Vec::new();
+        PngEncoder::new(&mut bytes)
+            .write_image(
+                &image.bytes,
+                image.width.try_into().ok()?,
+                image.height.try_into().ok()?,
+                ExtendedColorType::Rgba8,
+            )
+            .ok()?;
+        Some(("png".into(), bytes))
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
 pub mod clipboard {
     pub fn read_text() -> Option<String> {
         None

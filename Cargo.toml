@@ -26,9 +26,11 @@ default = ["gui", "external-editors"]
 external-editors = ["dep:rmpv", "dep:kak-integration"]
 gui = [
     "dep:ab_glyph",
+    "dep:arboard",
     "dep:color-picker",
     "dep:cosmic-text",
     "dep:fontdb",
+    "dep:image",
     "dep:pollster",
     "dep:wgpu",
     "dep:winit",
@@ -129,9 +131,11 @@ core-foundation = "0.10"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { version = "3.7", features = ["wayland-data-control"], optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 # OpenSSL is linked in, so one binary runs on every distribution whatever
 # version of the library it carries.
-[target.'cfg(target_os = "linux")'.dependencies]
 native-tls = { version = "0.2.18", features = ["vendored"] }
 
 # Only the window binary needs the window; the sidecar CLI and the benchmark
