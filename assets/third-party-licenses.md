@@ -6,7 +6,7 @@ license text.
 
 ## MIT
 
-ahash, allocator-api2, android-activity, android-properties, android_system_properties, arrayvec, as-raw-xcb-connection, ash, atomic-waker, base64, bit-set, bit-vec, bitflags, block, block-buffer, block2, bufstream, bytemuck, bytemuck_derive, bytes, calloop, calloop-wayland-source, cfg-if, charset, chrono, com, com_macros, combine, concurrent-queue, const-oid, core-foundation, core-foundation-sys, core-graphics, core-graphics-types, core_maths, cosmic-text, cpufeatures, crc32fast, crossbeam-utils, crypto-common, cursor-icon, d3d12, data-encoding, digest, dirs, dirs-sys, dispatch, dispatch2, displaydoc, dlib, downcast-rs, dpi, encoding_rs, equivalent, errno, fallible-iterator, fallible-streaming-iterator, fastrand, flate2, font-types, fontconfig-parser, fontdb, foreign-types, foreign-types-macros, foreign-types-shared, form_urlencoded, futures-core, futures-task, futures-util, getrandom, glow, gpu-alloc, gpu-alloc-types, gpu-allocator, gpu-descriptor, gpu-descriptor-types, harfrust, hashbrown, hashlink, hassle-rs, hermit-abi, html5ever, hybrid-array, iana-time-zone, iana-time-zone-haiku, idna, idna_adapter, imap, imap-proto, indexmap, itoa, jni, jni-macros, jni-sys, jni-sys-macros, js-sys, khronos-egl, lazy_static, lexical-core, libc, libm, libredox, libsqlite3-sys, linebender_resource_handle, linux-raw-sys, lock_api, log, malloc_buf, markup5ever, markup5ever_rcdom, memmap2, metal, miniz_oxide, naga, native-tls, ndk, ndk-context, ndk-sys, new_debug_unreachable, nom, nonempty, num-traits, num_enum, num_enum_derive, objc, objc-sys, objc2, objc2-app-kit, objc2-cloud-kit, objc2-contacts, objc2-core-data, objc2-core-foundation, objc2-core-image, objc2-core-location, objc2-encode, objc2-foundation, objc2-link-presentation, objc2-metal, objc2-quartz-core, objc2-symbols, objc2-ui-kit, objc2-uniform-type-identifiers, objc2-user-notifications, objc2-web-kit, objc_exception, once_cell, openssl-macros, openssl-probe, openssl-sys, orbclient, parking_lot, parking_lot_core, paste, percent-encoding, phf, phf_macros, phf_shared, pin-project, pin-project-internal, pin-project-lite, plain, polling, pollster, precomputed-hash, presser, profiling, pulldown-cmark, pulldown-cmark-escape, r-efi, range-alloc, rangemap, raw-window-handle, read-fonts, redox_syscall, redox_users, regex, regex-automata, regex-syntax, renderdoc-sys, rmp, rmpv, roxmltree, rsqlite-vfs, rusqlite, rustc-hash, rustix, rustversion, schannel, scoped-tls, scopeguard, sctk-adwaita, security-framework, security-framework-sys, serde, serde_core, serde_derive, serde_json, serde_spanned, sha2, simd-adler32, simd_cesu8, simdutf8, siphasher, skrifa, slab, smallvec, smithay-client-toolkit, smol_str, socket2, sqlite-wasm-rs, stable_deref_trait, static_assertions, strict-num, string_cache, swash, sys-locale, tempfile, tendril, thiserror, thiserror-impl, tinyvec, tinyvec_macros, toml, toml_datetime, toml_edit, toml_parser, toml_writer, tracing, tracing-core, ttf-parser, typenum, unicase, unicode-bidi, unicode-ident, unicode-script, unicode-segmentation, unicode-width, unicode-xid, ureq, url, utf8_iter, wasi, wasip2, wasm-bindgen, wasm-bindgen-futures, wasm-bindgen-macro, wasm-bindgen-shared, wayland-backend, wayland-client, wayland-csd-frame, wayland-cursor, wayland-protocols, wayland-protocols-plasma, wayland-protocols-wlr, wayland-scanner, wayland-sys, web-sys, web-time, web_atoms, wgpu, wgpu-core, wgpu-hal, wgpu-types, widestring, winapi, winapi-i686-pc-windows-gnu, winapi-x86_64-pc-windows-gnu, windows, windows-core, windows-implement, windows-interface, windows-link, windows-result, windows-strings, windows-sys, windows-targets, windows_aarch64_gnullvm, windows_aarch64_msvc, windows_i686_gnu, windows_i686_gnullvm, windows_i686_msvc, windows_x86_64_gnu, windows_x86_64_gnullvm, windows_x86_64_msvc, winnow, wit-bindgen, x11-dl, x11rb, x11rb-protocol, xcursor, xkbcommon-dl, xkeysym, xml5ever, yazi, zeno, zerocopy, zerocopy-derive, zmij
+ahash, allocator-api2, android-activity, android-properties, android_system_properties, arboard, arrayvec, as-raw-xcb-connection, ash, atomic-waker, base64, bit-set, bit-vec, bitflags, block, block-buffer, block2, bufstream, bytemuck, bytemuck_derive, bytes, calloop, calloop-wayland-source, cfg-if, charset, chrono, com, com_macros, combine, concurrent-queue, const-oid, core-foundation, core-foundation-sys, core-graphics, core-graphics-types, core_maths, cosmic-text, cpufeatures, crc32fast, crossbeam-utils, crunchy, crypto-common, cursor-icon, d3d12, data-encoding, digest, dirs, dirs-sys, dispatch, dispatch2, displaydoc, dlib, downcast-rs, dpi, encoding_rs, equivalent, errno, fallible-iterator, fallible-streaming-iterator, fastrand, fax, fdeflate, fixedbitset, flate2, font-types, fontconfig-parser, fontdb, foreign-types, foreign-types-macros, foreign-types-shared, form_urlencoded, futures-core, futures-task, futures-util, getrandom, glow, gpu-alloc, gpu-alloc-types, gpu-allocator, gpu-descriptor, gpu-descriptor-types, half, harfrust, hashbrown, hashlink, hassle-rs, hermit-abi, html5ever, hybrid-array, iana-time-zone, iana-time-zone-haiku, idna, idna_adapter, image, imap, imap-proto, indexmap, itoa, jni, jni-macros, jni-sys, jni-sys-macros, js-sys, khronos-egl, lazy_static, lexical-core, libc, libm, libredox, libsqlite3-sys, linebender_resource_handle, linux-raw-sys, lock_api, log, malloc_buf, markup5ever, markup5ever_rcdom, memmap2, metal, miniz_oxide, naga, native-tls, ndk, ndk-context, ndk-sys, new_debug_unreachable, nom, nonempty, num-traits, num_enum, num_enum_derive, objc, objc-sys, objc2, objc2-app-kit, objc2-cloud-kit, objc2-contacts, objc2-core-data, objc2-core-foundation, objc2-core-graphics, objc2-core-image, objc2-core-location, objc2-encode, objc2-foundation, objc2-io-surface, objc2-link-presentation, objc2-metal, objc2-quartz-core, objc2-symbols, objc2-ui-kit, objc2-uniform-type-identifiers, objc2-user-notifications, objc2-web-kit, objc_exception, once_cell, openssl-macros, openssl-probe, openssl-sys, orbclient, os_pipe, parking_lot, parking_lot_core, paste, percent-encoding, petgraph, phf, phf_macros, phf_shared, pin-project, pin-project-internal, pin-project-lite, plain, png, polling, pollster, precomputed-hash, presser, profiling, pulldown-cmark, pulldown-cmark-escape, quick-error, r-efi, range-alloc, rangemap, raw-window-handle, read-fonts, redox_syscall, redox_users, regex, regex-automata, regex-syntax, renderdoc-sys, rmp, rmpv, roxmltree, rsqlite-vfs, rusqlite, rustc-hash, rustix, rustversion, schannel, scoped-tls, scopeguard, sctk-adwaita, security-framework, security-framework-sys, serde, serde_core, serde_derive, serde_json, serde_spanned, sha2, simd-adler32, simd_cesu8, simdutf8, siphasher, skrifa, slab, smallvec, smithay-client-toolkit, smol_str, socket2, sqlite-wasm-rs, stable_deref_trait, static_assertions, strict-num, string_cache, swash, sys-locale, tempfile, tendril, thiserror, thiserror-impl, tiff, tinyvec, tinyvec_macros, toml, toml_datetime, toml_edit, toml_parser, toml_writer, tracing, tracing-core, tree_magic_mini, ttf-parser, typenum, unicase, unicode-bidi, unicode-ident, unicode-script, unicode-segmentation, unicode-width, unicode-xid, ureq, url, utf8_iter, wasi, wasip2, wasm-bindgen, wasm-bindgen-futures, wasm-bindgen-macro, wasm-bindgen-shared, wayland-backend, wayland-client, wayland-csd-frame, wayland-cursor, wayland-protocols, wayland-protocols-plasma, wayland-protocols-wlr, wayland-scanner, wayland-sys, web-sys, web-time, web_atoms, weezl, wgpu, wgpu-core, wgpu-hal, wgpu-types, widestring, winapi, winapi-i686-pc-windows-gnu, winapi-x86_64-pc-windows-gnu, windows, windows-core, windows-implement, windows-interface, windows-link, windows-result, windows-strings, windows-sys, windows-targets, windows_aarch64_gnullvm, windows_aarch64_msvc, windows_i686_gnu, windows_i686_gnullvm, windows_i686_msvc, windows_x86_64_gnu, windows_x86_64_gnullvm, windows_x86_64_msvc, winnow, wit-bindgen, wl-clipboard-rs, x11-dl, x11rb, x11rb-protocol, xcursor, xkbcommon-dl, xkeysym, xml5ever, yazi, zeno, zerocopy, zerocopy-derive, zmij, zune-core, zune-jpeg
 
 Copyright (c) 2018 Tom Kaitchuck
 Copyright (c) 2020 Mikhail Lappo
@@ -35,6 +35,7 @@ Copyright (c) 2024 Robert Bastian
 Copyright (c) 2022 System76
 Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
 Copyright (c) 2019 The Crossbeam Project Developers
+Copyright 2017-2023 Eira Fransham.
 Copyright (c) 2021-2026 RustCrypto Developers
 Copyright (c) 2015-2020 Julien Cretin
 Copyright (c) 2017-2020 Google Inc.
@@ -47,6 +48,8 @@ Copyright (c) 2016--2023
 Copyright (c) 2014 Chris Wong
 Copyright (c) 2015 The rust-openssl-verify Developers
 Copyright (c) 2016 The fallible-streaming-iterator Developers
+Copyright © 2021 The pdf-rs contributers.
+Copyright (c) 2015-2017
 Copyright (c) 2014-2026 Alex Crichton
 Copyright (c) 2019 Colin Rothfels
 Copyright (c) 2019 Fontations Developers
@@ -91,12 +94,15 @@ Copyright (c) 2019 Alexis Sellier
 Copyright (c) Steven Sheldon
 Copyright (c) 2022 Steven Fackler
 Copyright (c) 2015-2019 Jeremy Soller
+Copyright (c) 2015
 Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
 Copyright (c) 2017 Plain contributors
+Copyright (c) 2015 nwin
 Copyright (c) 2020-2021 Joshua Barretto
 Copyright (c) 2017 Emilio Cobos Álvarez
 Copyright (c) 2019 Embark Studios
 Copyright 2015 Google Inc. All rights reserved.
+Copyright (c) 2015 The quick-error Developers
 Copyright (c) 2023 The gfx-rs developers
 Copyright 2019 Jeffrey Parsons
 Copyright (c) 2017 Redox OS Developers
@@ -126,19 +132,24 @@ Copyright (c) 2020 Chad Brokaw
 Copyright (c) 2021 1Password
 Copyright (c) 2015 Steven Allen
 Copyright (c) 2015 Keegan McAllister
+Copyright (c) 2018 PistonDevelopers
 Copyright (c) 2019 Tokio Contributors
+Copyright (c) 2017 Aaron Hancock
 Copyright (c) 2014 Paho Lurie-Gregg
 Copyright (c) 2014-2026 Sean McArthur
 Copyright (c) 2019 Manish Goregaokar
 Copyright (c) 2019 Martin Algesten
 Copyright (c) 2015 Elinor Berger
 Copyright (c) 2023 dAxpeDDa
+Copyright (c) HeroicKatora 2020
 Copyright (c) 2021 The gfx-rs developers
 Copyright (c) 2015-2018 The winapi-rs Developers
+Copyright (c) 2019 Ivan Molodetskikh
 Copyright 2019 x11rb Contributers
 Copyright (c) 2020 Samuele Esposito
 Copyright (c) 2022-2023 John Nunley
 Copyright 2023 The Fuchsia Authors
+Copyright (c) zune-image developers
 
 ```
 
@@ -406,9 +417,47 @@ Apache License
    END OF TERMS AND CONDITIONS
 ```
 
+## BSD-3-Clause
+
+encoding_rs, moxcms, pxfm, tiny-skia, tiny-skia-path
+
+Copyright (c) 2011 Google Inc. All rights reserved.
+Copyright (c) 2020 Yevhenii Reizner All rights reserved.
+
+```
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in
+    the documentation and/or other materials provided with the
+    distribution.
+
+  * Neither the name of the copyright holder nor the names of its
+    contributors may be used to endorse or promote products derived
+    from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
 ## Unlicense
 
-aho-corasick, memchr, termcolor, winapi-util
+aho-corasick, byteorder-lite, memchr, termcolor, winapi-util
 
 ```
 This is free and unencumbered software released into the public domain.
@@ -457,42 +506,34 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-## BSD-3-Clause
+## BSL-1.0
 
-encoding_rs, tiny-skia, tiny-skia-path
-
-Copyright (c) 2011 Google Inc. All rights reserved.
-Copyright (c) 2020 Yevhenii Reizner All rights reserved.
+clipboard-win, error-code, ryu
 
 ```
+Boost Software License - Version 1.0 - August 17th, 2003
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of the software and accompanying documentation covered by
+this license (the "Software") to use, reproduce, display, distribute,
+execute, and transmit the Software, and to prepare derivative works of the
+Software, and to permit third-parties to whom the Software is furnished to
+do so, all subject to the following:
 
-  * Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
+The copyright notices in the Software and this entire statement, including
+the above license grant, this restriction and the following disclaimer,
+must be included in all copies of the Software, in whole or in part, and
+all derivative works of the Software, unless such copies or derivative
+works are solely in the form of machine-executable object code generated by
+a source language processor.
 
-  * Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-  * Neither the name of the copyright holder nor the names of its
-    contributors may be used to endorse or promote products derived
-    from this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
-"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
-A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
-OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
-LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
-DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
-THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 ```
 
 ## Zlib
@@ -557,12 +598,6 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
-
-## BSL-1.0
-
-ryu
-
-(no crate under this license ships its text)
 
 ## CC0-1.0
 
