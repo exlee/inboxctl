@@ -5,6 +5,9 @@
 ### Added
 
 - You can now choose STARTTLS when setting up an IMAP account.
+- On Linux, you can copy and paste text and paste images on Wayland and X11.
+- Set `sync_after` for an IMAP or JMAP account to download only mail received on or after
+  the chosen date. Previously downloaded mail stays on your device.
 
 ### Changed
 
@@ -15,6 +18,12 @@
 - Switching to an inboxctl window no longer triggers shortcuts for keys you’re holding down.
 - Account setup messages wrap to fit the window.
 - On macOS, window titles stay readable in both light and dark themes.
+- Switching from IMAP to JMAP during setup now replaces the default IMAP server and port
+  with the JMAP defaults.
+
+### Security
+
+- When you block remote images, inboxctl now also blocks other network requests from HTML messages.
 
 ## [1.0.8] - 2026-12-22
 
