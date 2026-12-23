@@ -19,7 +19,6 @@ permissions:
   deployments: write
 
 env:
-  NOTARY_PROFILE: inboxctl-ci
   RELEASE_SERIES: "1.0"
 
 jobs:
@@ -150,7 +149,7 @@ jobs:
           echo "Releasing inboxctl $version"
 
   build:
-    name: Build app
+    name: Compile Mac binaries
     needs: version
     runs-on: macos-26
     timeout-minutes: 45
@@ -165,11 +164,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Task
-        uses: go-task/setup-task@v2
-        with:
-          version: 3.45.4
-
       - name: Show preinstalled Rust toolchain
         run: rustc --version --verbose
 
@@ -180,335 +174,71 @@ jobs:
           key: release
           cache-bin: false
 
-      # Ad-hoc signed here; the Developer ID signature is put on in the sign
-      # job, which is the only one that sees the certificate.
-      - name: Build app once
-        env:
-          PREBUILT_ICON: "1"
-          RELEASE_VERSION: ${{ needs.version.outputs.version }}
-        run: task build-prod
-
-      - name: Check the stamped version
+      - name: Compile both binaries
         env:
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
         run: |
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' dist/inboxctl.app/Contents/Info.plist)" = "$RELEASE_VERSION"
+          ruby dev/stamp_version.rb "$RELEASE_VERSION"
+          cargo build --release --locked --bin inboxctl --bin inboxctl-cli
 
-      - name: Pack app for the signing job
-        run: ditto -c -k --keepParent dist/inboxctl.app dist/inboxctl-build.zip
-
-      - name: Save built app
+      - name: Save Mac binaries
         uses: actions/upload-artifact@v7
         with:
           name: inboxctl-build-${{ needs.version.outputs.version }}
-          path: dist/inboxctl-build.zip
-          compression-level: 0
+          path: |
+            target/release/inboxctl
+            target/release/inboxctl-cli
           overwrite: true
           if-no-files-found: error
 
   sign:
-    name: Developer ID sign
+    name: Assemble, sign and notarize Mac app
     needs: [rust, linux, version, build]
-    runs-on: macos-26
-    timeout-minutes: 15
-    environment: production
-    permissions:
-      contents: read
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Check out signing tasks
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Install Task
-        uses: go-task/setup-task@v2
-        with:
-          version: 3.45.4
-
-      - name: Restore built app
-        uses: actions/download-artifact@v7
-        with:
-          name: inboxctl-build-${{ needs.version.outputs.version }}
-          path: dist
-
-      - name: Unpack built app
-        run: ditto -x -k dist/inboxctl-build.zip dist
-
-      - name: Import Developer ID certificate
-        env:
-          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_KEYCHAIN_PASSWORD: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
-        run: |
-          required=(APPLE_CERTIFICATE_P12_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_KEYCHAIN_PASSWORD)
-          for name in "${required[@]}"; do
-            [[ -n "${!name}" ]] || { echo "Missing production secret: $name (task ci:secrets)" >&2; exit 1; }
-          done
-
-          certificate="$RUNNER_TEMP/developer-id.p12"
-          keychain="$RUNNER_TEMP/inboxctl-signing.keychain-db"
-          printf '%s' "$APPLE_CERTIFICATE_P12_BASE64" | /usr/bin/base64 -D -o "$certificate"
-
-          # `security import` answers every unusable p12 with the same line,
-          # "Unable to decode the provided data": bytes that are not a p12, a
-          # password that does not open it, and an encryption it will not read
-          # all look alike. These lines tell them apart. The digest is of the
-          # encrypted container, so it names the file without disclosing what
-          # is in it, and openssl reports only whether the password opens it.
-          # Neither can fail the step; the import below decides that.
-          echo "p12: $(wc -c < "$certificate" | tr -d ' ') bytes," \
-               "starts $(/usr/bin/xxd -p -l 4 "$certificate")," \
-               "sha256 $(shasum -a 256 "$certificate" | cut -d ' ' -f 1)"
-          # Keychain Access writes the certificate bag with RC2-40-CBC, which
-          # OpenSSL 3 keeps in the legacy provider and will not load unless it is
-          # asked. `security import` reads it either way, so an openssl that says
-          # "unsupported" is describing itself and not the file: try the legacy
-          # provider before believing the password is wrong.
-          if openssl pkcs12 -in "$certificate" -noout -passin env:APPLE_CERTIFICATE_PASSWORD >/dev/null 2>&1; then
-            echo "p12: opens with APPLE_CERTIFICATE_PASSWORD"
-          elif openssl pkcs12 -in "$certificate" -noout -legacy -passin env:APPLE_CERTIFICATE_PASSWORD >/dev/null 2>&1; then
-            echo "p12: opens with APPLE_CERTIFICATE_PASSWORD (legacy ciphers)"
-          else
-            echo "p12: does NOT open with APPLE_CERTIFICATE_PASSWORD" >&2
-          fi
-          security create-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$keychain"
-          security set-keychain-settings -lut 3600 "$keychain"
-          security unlock-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$keychain"
-          # A PKCS#12 carries a certificate and its private key together, and
-          # `-t` names one item class: asking for `cert` drops half of what an
-          # identity is made of.
-          security import "$certificate" -P "$APPLE_CERTIFICATE_PASSWORD" -A -f pkcs12 -k "$keychain"
-          # The p12 carries only the leaf. `codesign` refuses an identity whose
-          # certificate chain it cannot complete, "no identity found", however
-          # plainly `find-identity` lists the leaf, and no runner is entitled
-          # to a keychain holding Apple's intermediates: a
-          # LaunchDaemon-started self-hosted runner has no user keychains at
-          # all, and the hosted images carry no Developer ID CA. So the
-          # intermediates ride in the repository and land in the same keychain
-          # as the identity they complete. The p12 may carry one of them
-          # itself, and `security import` calls the duplicate an error; that
-          # outcome is the keychain already holding what the import was for.
-          for ca in packaging/apple/DeveloperIDCA.cer packaging/apple/DeveloperIDG2CA.cer; do
-            imported="$(security import "$ca" -k "$keychain" 2>&1)" ||
-              case "$imported" in
-                *"already exists in the keychain"*) ;;
-                *) echo "$imported" >&2; exit 1 ;;
-              esac
-          done
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$APPLE_KEYCHAIN_PASSWORD" "$keychain"
-
-          # A self-hosted runner started as a LaunchDaemon has no user keychain
-          # search list, so the identity name alone does not resolve there and
-          # the Taskfile has to name the keychain on every `security` and
-          # `codesign` call, but the keychain must be on the search list as
-          # well for chain building to see it. Appended, not assigned: `-s`
-          # writes the list it is given, and evicting the existing keychains
-          # would take their contents out of every later lookup. Collected with
-          # a read loop, not `mapfile`: hosted runners execute steps with the
-          # system bash 3.2, which has no `mapfile`.
-          # Only entries whose file is still there. A job that ends leaves its
-          # throwaway keychain named on the list after `delete-keychain` has
-          # removed the file, and `security` abandons a search list it cannot
-          # open whole: every later `find-identity` then reports zero, however
-          # good the certificate is. Re-appending the list blind is what let one
-          # dead name accumulate into several.
-          others=()
-          while IFS= read -r entry; do
-            if [[ -n "$entry" && -e "$entry" ]]; then others+=("$entry"); fi
-          done < <(
-            security list-keychains -d user |
-              sed -e 's/^[[:space:]]*"//' -e 's/"$//' |
-              grep -Fxv "$keychain" || true
-          )
-          # Both domains. `-d user` writes the per-user preference, and that is
-          # what the earlier `list-keychains` read back, but a lookup resolves
-          # against the session's own list, which `-d` omitted addresses. On a
-          # login they are the same list; under a LaunchDaemon they need not be,
-          # and a keychain written to one and read from the other is present and
-          # invisible at once.
-          security list-keychains -d user -s "$keychain" ${others[@]+"${others[@]}"}
-          security list-keychains -s "$keychain" ${others[@]+"${others[@]}"}
-          echo "search list (user domain):"
-          security list-keychains -d user | sed -e 's/^/  /'
-          echo "search list (session):"
-          security list-keychains | sed -e 's/^/  /'
-          echo "SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
-
-      - name: Sign without rebuilding
-        env:
-          APPLE_KEYCHAIN_PASSWORD: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
-        run: |
-          # Neither an unlock nor a search list necessarily outlives the step
-          # that set it.
-          security unlock-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$SIGNING_KEYCHAIN"
-          # Only entries whose file is still there. A job that ends leaves its
-          # throwaway keychain named on the list after `delete-keychain` has
-          # removed the file, and `security` abandons a search list it cannot
-          # open whole: every later `find-identity` then reports zero, however
-          # good the certificate is. Re-appending the list blind is what let one
-          # dead name accumulate into several.
-          others=()
-          while IFS= read -r entry; do
-            if [[ -n "$entry" && -e "$entry" ]]; then others+=("$entry"); fi
-          done < <(
-            security list-keychains -d user |
-              sed -e 's/^[[:space:]]*"//' -e 's/"$//' |
-              grep -Fxv "$SIGNING_KEYCHAIN" || true
-          )
-          # Both domains. `-d user` writes the per-user preference, and that is
-          # what the earlier `list-keychains` read back, but a lookup resolves
-          # against the session's own list, which `-d` omitted addresses. On a
-          # login they are the same list; under a LaunchDaemon they need not be,
-          # and a keychain written to one and read from the other is present and
-          # invisible at once.
-          security list-keychains -d user -s "$SIGNING_KEYCHAIN" ${others[@]+"${others[@]}"}
-          security list-keychains -s "$SIGNING_KEYCHAIN" ${others[@]+"${others[@]}"}
-          echo "search list (user domain):"
-          security list-keychains -d user | sed -e 's/^/  /'
-          echo "search list (session):"
-          security list-keychains | sed -e 's/^/  /'
-
-          # What the search list resolves, asked the way `codesign` asks it, with
-          # no keychain named. The Taskfile's own check names one and so answers an
-          # easier question; when the two disagree the search list is the half that
-          # is wrong. Asked twice, because the pair of answers separates the two
-          # ways it can be wrong: an identity in the first list and none in the
-          # second means the keychain is reachable and the chain is not trusted
-          # here; nothing in either means the search list does not reach it.
-          echo "identities (all):"
-          security find-identity -p codesigning 2>&1 | sed -e 's/^/  /' || true
-          echo "identities (valid):"
-          security find-identity -v -p codesigning 2>&1 | sed -e 's/^/  /' || true
-
-          task sign-prod
-
-      - name: Pack signed app for notarization
-        run: ditto -c -k --keepParent dist/inboxctl.app dist/inboxctl-signed.zip
-
-      - name: Save signed app
-        uses: actions/upload-artifact@v7
-        with:
-          name: inboxctl-signed-${{ needs.version.outputs.version }}
-          path: dist/inboxctl-signed.zip
-          compression-level: 0
-          overwrite: true
-          if-no-files-found: error
-
-      - name: Clean up signing keychain
-        if: always()
-        run: |
-          security delete-keychain "$RUNNER_TEMP/inboxctl-signing.keychain-db" 2>/dev/null || true
-
-          # `delete-keychain` takes the name off the search list, but a cancelled
-          # or crashed job never reaches this step and leaves one behind. Both
-          # runners on this machine share the `gh-runner` account, so they share one
-          # user-domain list, and a name left by either poisons it for the other.
-          # Prune whatever no longer exists, falling back to `login.keychain-db` if
-          # that empties the list: `security` reads an empty list as no keychains.
-          kept=()
-          while IFS= read -r entry; do
-            if [[ -n "$entry" && -e "$entry" ]]; then kept+=("$entry"); fi
-          done < <(
-            security list-keychains -d user |
-              sed -e 's/^[[:space:]]*"//' -e 's/"$//'
-          )
-          if [[ ${#kept[@]} -eq 0 ]]; then kept=(login.keychain-db); fi
-          security list-keychains -d user -s "${kept[@]}"
-          security list-keychains -s "${kept[@]}"
-          echo "keychain search list:"
-          security list-keychains -d user | sed -e 's/^/  /'
-
-  notarize:
-    name: Notarize and staple
-    needs: [version, sign]
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: production
     permissions:
       contents: read
-    defaults:
-      run:
-        shell: bash
     steps:
-      - name: Check out notarization tasks
+      - name: Check out inboxctl
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Install Task
-        uses: go-task/setup-task@v2
-        with:
-          version: 3.45.4
-
-      - name: Restore signed app
+      - name: Restore Mac binaries
         uses: actions/download-artifact@v7
         with:
-          name: inboxctl-signed-${{ needs.version.outputs.version }}
-          path: dist
+          name: inboxctl-build-${{ needs.version.outputs.version }}
+          path: binaries
 
-      - name: Unpack signed app
-        run: ditto -x -k dist/inboxctl-signed.zip dist
-
-      - name: Import notarization credentials
-        env:
-          APPLE_KEYCHAIN_PASSWORD: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
-          APPLE_NOTARY_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
-          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
-        run: |
-          required=(APPLE_KEYCHAIN_PASSWORD APPLE_NOTARY_KEY_P8_BASE64 APPLE_NOTARY_KEY_ID APPLE_NOTARY_ISSUER_ID)
-          for name in "${required[@]}"; do
-            [[ -n "${!name}" ]] || { echo "Missing production secret: $name (task ci:secrets)" >&2; exit 1; }
-          done
-
-          api_key="$RUNNER_TEMP/AuthKey_${APPLE_NOTARY_KEY_ID}.p8"
-          keychain="$RUNNER_TEMP/inboxctl-notary.keychain-db"
-          printf '%s' "$APPLE_NOTARY_KEY_P8_BASE64" | /usr/bin/base64 -D -o "$api_key"
-          security create-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$keychain"
-          security set-keychain-settings -lut 3600 "$keychain"
-          security unlock-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$keychain"
-          xcrun notarytool store-credentials "$NOTARY_PROFILE" \
-            --key "$api_key" \
-            --key-id "$APPLE_NOTARY_KEY_ID" \
-            --issuer "$APPLE_NOTARY_ISSUER_ID" \
-            --keychain "$keychain"
-
-          # Named again on every `notarytool` call by the Taskfile. A
-          # self-hosted runner started as a LaunchDaemon has no user keychain
-          # search list for the profile to be found through, so the profile
-          # name alone does not resolve.
-          echo "NOTARY_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
-
-      - name: Notarize and staple without rebuilding or signing
-        env:
-          APPLE_KEYCHAIN_PASSWORD: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
-        run: |
-          # An unlock does not necessarily outlive the step that did it.
-          security unlock-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$NOTARY_KEYCHAIN"
-          task notarize-prod
-
-      - name: Verify release archive
+      - name: Assemble Mac app
         env:
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
         run: |
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' dist/inboxctl.app/Contents/Info.plist)" = "$RELEASE_VERSION"
-          ditto -x -k dist/inboxctl.zip "$RUNNER_TEMP/archive-check"
-          codesign --verify --strict --deep --verbose=2 "$RUNNER_TEMP/archive-check/inboxctl.app"
-          spctl --assess --type exec -vv "$RUNNER_TEMP/archive-check/inboxctl.app"
-          # Extracted the way a person extracts it, with `unzip` as well as `ditto`:
-          # `unzip` knows nothing of AppleDouble entries and writes them out
-          # as `._*` files inside the bundle, each of which breaks the
-          # resource seal on the machine that downloaded the archive. The
-          # shipped zip must carry no such entries at all.
-          unzip -q dist/inboxctl.zip -d "$RUNNER_TEMP/unzip-check"
-          stray="$(find "$RUNNER_TEMP/unzip-check" \( -name '._*' -o -name '__MACOSX' \))"
-          [[ -z "$stray" ]] || { echo "release archive carries AppleDouble entries:" >&2; echo "$stray" >&2; exit 1; }
-          codesign --verify --strict --deep --verbose=2 "$RUNNER_TEMP/unzip-check/inboxctl.app"
-          spctl --assess --type exec -vv "$RUNNER_TEMP/unzip-check/inboxctl.app"
-          (cd dist && shasum -a 256 inboxctl.zip > inboxctl.zip.sha256)
+          contents=dist/inboxctl.app/Contents
+          mkdir -p "$contents/MacOS" "$contents/Resources"
+          install -m 755 binaries/inboxctl binaries/inboxctl-cli "$contents/MacOS/"
+          cp assets/inboxctl.icns "$contents/Resources/"
+          printf 'APPL????' > "$contents/PkgInfo"
+          sed -E \
+            -e 's|(<key>CFBundleIdentifier</key>[[:space:]]*<string>)</string>|\1com.inboxctl.inboxctl</string>|' \
+            -e "s#(<key>CFBundle(ShortVersionString|Version)</key>[[:space:]]*<string>)</string>#\\1$RELEASE_VERSION</string>#" \
+            packaging/apple/Info.plist > "$contents/Info.plist"
+
+      - name: Sign, notarize and staple the app
+        env:
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_NOTARY_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: bash dev/sign_release.sh dist/inboxctl.app
+
+      - name: Archive the stapled app
+        working-directory: dist
+        run: |
+          zip -qry inboxctl.zip inboxctl.app
+          sha256sum inboxctl.zip > inboxctl.zip.sha256
 
       - name: Save finished release
         uses: actions/upload-artifact@v7
@@ -521,50 +251,16 @@ jobs:
           overwrite: true
           if-no-files-found: error
 
-      - name: Clean up notarization keychain
-        if: always()
-        run: |
-          security delete-keychain "$RUNNER_TEMP/inboxctl-notary.keychain-db" 2>/dev/null || true
 
-          # `delete-keychain` takes the name off the search list, but a cancelled
-          # or crashed job never reaches this step and leaves one behind. Both
-          # runners on this machine share the `gh-runner` account, so they share one
-          # user-domain list, and a name left by either poisons it for the other.
-          # Prune whatever no longer exists, falling back to `login.keychain-db` if
-          # that empties the list: `security` reads an empty list as no keychains.
-          kept=()
-          while IFS= read -r entry; do
-            if [[ -n "$entry" && -e "$entry" ]]; then kept+=("$entry"); fi
-          done < <(
-            security list-keychains -d user |
-              sed -e 's/^[[:space:]]*"//' -e 's/"$//'
-          )
-          if [[ ${#kept[@]} -eq 0 ]]; then kept=(login.keychain-db); fi
-          security list-keychains -d user -s "${kept[@]}"
-          security list-keychains -s "${kept[@]}"
-          echo "keychain search list:"
-          security list-keychains -d user | sed -e 's/^/  /'
-
-  dmg:
-    name: Build disk image
-    # After notarization, and from its output: the application inside the image
-    # is the stapled one, so the volume a person mounts holds a copy that
-    # validates with no network round trip of its own.
-    needs: [version, notarize]
-    if: >-
-      !cancelled() &&
-      needs.version.result == 'success' &&
-      needs.notarize.result == 'success'
+  image:
+    name: Verify Mac app and create disk image
+    needs: [version, sign]
     runs-on: macos-26
-    timeout-minutes: 45
-    environment: production
+    timeout-minutes: 15
     permissions:
       contents: read
-    defaults:
-      run:
-        shell: bash
     steps:
-      - name: Check out packaging tasks
+      - name: Check out inboxctl
         uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -580,169 +276,70 @@ jobs:
           name: inboxctl-release-${{ needs.version.outputs.version }}
           path: dist
 
-      - name: Unpack the stapled app
-        run: ditto -x -k dist/inboxctl.zip dist
-
-      # The image is signed and notarized in its own right, the same two
-      # credentials the sign and notarize jobs use, needed together here
-      # because the image cannot be submitted before it is sealed.
-      - name: Import Developer ID certificate
-        env:
-          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_KEYCHAIN_PASSWORD: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
-        run: |
-          required=(APPLE_CERTIFICATE_P12_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_KEYCHAIN_PASSWORD)
-          for name in "${required[@]}"; do
-            [[ -n "${!name}" ]] || { echo "Missing production secret: $name (task ci:secrets)" >&2; exit 1; }
-          done
-
-          certificate="$RUNNER_TEMP/developer-id.p12"
-          keychain="$RUNNER_TEMP/inboxctl-signing.keychain-db"
-          printf '%s' "$APPLE_CERTIFICATE_P12_BASE64" | /usr/bin/base64 -D -o "$certificate"
-
-          # `security import` answers every unusable p12 with the same line,
-          # "Unable to decode the provided data": bytes that are not a p12, a
-          # password that does not open it, and an encryption it will not read
-          # all look alike. These lines tell them apart. The digest is of the
-          # encrypted container, so it names the file without disclosing what
-          # is in it, and openssl reports only whether the password opens it.
-          # Neither can fail the step; the import below decides that.
-          echo "p12: $(wc -c < "$certificate" | tr -d ' ') bytes," \
-               "starts $(/usr/bin/xxd -p -l 4 "$certificate")," \
-               "sha256 $(shasum -a 256 "$certificate" | cut -d ' ' -f 1)"
-          # Keychain Access writes the certificate bag with RC2-40-CBC, which
-          # OpenSSL 3 keeps in the legacy provider and will not load unless it is
-          # asked. `security import` reads it either way, so an openssl that says
-          # "unsupported" is describing itself and not the file: try the legacy
-          # provider before believing the password is wrong.
-          if openssl pkcs12 -in "$certificate" -noout -passin env:APPLE_CERTIFICATE_PASSWORD >/dev/null 2>&1; then
-            echo "p12: opens with APPLE_CERTIFICATE_PASSWORD"
-          elif openssl pkcs12 -in "$certificate" -noout -legacy -passin env:APPLE_CERTIFICATE_PASSWORD >/dev/null 2>&1; then
-            echo "p12: opens with APPLE_CERTIFICATE_PASSWORD (legacy ciphers)"
-          else
-            echo "p12: does NOT open with APPLE_CERTIFICATE_PASSWORD" >&2
-          fi
-          security create-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$keychain"
-          security set-keychain-settings -lut 3600 "$keychain"
-          security unlock-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$keychain"
-          security import "$certificate" -P "$APPLE_CERTIFICATE_PASSWORD" -A -f pkcs12 -k "$keychain"
-          # The intermediates that complete the leaf's chain, from the
-          # repository into the same keychain, tolerating the ones the p12
-          # already carries. See the sign job for the long version of this.
-          for ca in packaging/apple/DeveloperIDCA.cer packaging/apple/DeveloperIDG2CA.cer; do
-            imported="$(security import "$ca" -k "$keychain" 2>&1)" ||
-              case "$imported" in
-                *"already exists in the keychain"*) ;;
-                *) echo "$imported" >&2; exit 1 ;;
-              esac
-          done
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$APPLE_KEYCHAIN_PASSWORD" "$keychain"
-
-          # Appended to the search list, not assigned over it, and collected
-          # with a read loop because the hosted runners' system bash 3.2 has
-          # no `mapfile`. See the sign job for the long version of this.
-          # Only entries whose file is still there. A job that ends leaves its
-          # throwaway keychain named on the list after `delete-keychain` has
-          # removed the file, and `security` abandons a search list it cannot
-          # open whole: every later `find-identity` then reports zero, however
-          # good the certificate is. Re-appending the list blind is what let one
-          # dead name accumulate into several.
-          others=()
-          while IFS= read -r entry; do
-            if [[ -n "$entry" && -e "$entry" ]]; then others+=("$entry"); fi
-          done < <(
-            security list-keychains -d user |
-              sed -e 's/^[[:space:]]*"//' -e 's/"$//' |
-              grep -Fxv "$keychain" || true
-          )
-          # Both domains. `-d user` writes the per-user preference, and that is
-          # what the earlier `list-keychains` read back, but a lookup resolves
-          # against the session's own list, which `-d` omitted addresses. On a
-          # login they are the same list; under a LaunchDaemon they need not be,
-          # and a keychain written to one and read from the other is present and
-          # invisible at once.
-          security list-keychains -d user -s "$keychain" ${others[@]+"${others[@]}"}
-          security list-keychains -s "$keychain" ${others[@]+"${others[@]}"}
-          echo "search list (user domain):"
-          security list-keychains -d user | sed -e 's/^/  /'
-          echo "search list (session):"
-          security list-keychains | sed -e 's/^/  /'
-          echo "SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
-
-      - name: Import notarization credentials
-        env:
-          APPLE_KEYCHAIN_PASSWORD: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
-          APPLE_NOTARY_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
-          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
-        run: |
-          required=(APPLE_KEYCHAIN_PASSWORD APPLE_NOTARY_KEY_P8_BASE64 APPLE_NOTARY_KEY_ID APPLE_NOTARY_ISSUER_ID)
-          for name in "${required[@]}"; do
-            [[ -n "${!name}" ]] || { echo "Missing production secret: $name (task ci:secrets)" >&2; exit 1; }
-          done
-
-          api_key="$RUNNER_TEMP/AuthKey_${APPLE_NOTARY_KEY_ID}.p8"
-          keychain="$RUNNER_TEMP/inboxctl-notary.keychain-db"
-          printf '%s' "$APPLE_NOTARY_KEY_P8_BASE64" | /usr/bin/base64 -D -o "$api_key"
-          security create-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$keychain"
-          security set-keychain-settings -lut 3600 "$keychain"
-          security unlock-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$keychain"
-          xcrun notarytool store-credentials "$NOTARY_PROFILE" \
-            --key "$api_key" \
-            --key-id "$APPLE_NOTARY_KEY_ID" \
-            --issuer "$APPLE_NOTARY_ISSUER_ID" \
-            --keychain "$keychain"
-          echo "NOTARY_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
-
-      - name: Build, sign, notarize and staple the disk image
-        env:
-          APPLE_KEYCHAIN_PASSWORD: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
-        run: |
-          # Neither an unlock nor a search list necessarily outlives the step
-          # that set it.
-          security unlock-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$SIGNING_KEYCHAIN"
-          security unlock-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$NOTARY_KEYCHAIN"
-          # Only entries whose file is still there. A job that ends leaves its
-          # throwaway keychain named on the list after `delete-keychain` has
-          # removed the file, and `security` abandons a search list it cannot
-          # open whole: every later `find-identity` then reports zero, however
-          # good the certificate is. Re-appending the list blind is what let one
-          # dead name accumulate into several.
-          others=()
-          while IFS= read -r entry; do
-            if [[ -n "$entry" && -e "$entry" ]]; then others+=("$entry"); fi
-          done < <(
-            security list-keychains -d user |
-              sed -e 's/^[[:space:]]*"//' -e 's/"$//' |
-              grep -Fxv "$SIGNING_KEYCHAIN" || true
-          )
-          # Both domains. `-d user` writes the per-user preference, and that is
-          # what the earlier `list-keychains` read back, but a lookup resolves
-          # against the session's own list, which `-d` omitted addresses. On a
-          # login they are the same list; under a LaunchDaemon they need not be,
-          # and a keychain written to one and read from the other is present and
-          # invisible at once.
-          security list-keychains -d user -s "$SIGNING_KEYCHAIN" ${others[@]+"${others[@]}"}
-          security list-keychains -s "$SIGNING_KEYCHAIN" ${others[@]+"${others[@]}"}
-          echo "search list (user domain):"
-          security list-keychains -d user | sed -e 's/^/  /'
-          echo "search list (session):"
-          security list-keychains | sed -e 's/^/  /'
-
-          task dmg-prod
-
-      - name: Verify the disk image
+      - name: Verify release archive
         env:
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
         run: |
-          hdiutil attach dist/inboxctl.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg-check"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$RUNNER_TEMP/dmg-check/inboxctl.app/Contents/Info.plist")" = "$RELEASE_VERSION"
-          test -L "$RUNNER_TEMP/dmg-check/Applications"
-          codesign --verify --strict --deep --verbose=2 "$RUNNER_TEMP/dmg-check/inboxctl.app"
-          spctl --assess --type exec -vv "$RUNNER_TEMP/dmg-check/inboxctl.app"
-          hdiutil detach "$RUNNER_TEMP/dmg-check"
-          (cd dist && shasum -a 256 inboxctl.dmg > inboxctl.dmg.sha256)
+          ditto -x -k dist/inboxctl.zip "$RUNNER_TEMP/archive-check"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$RUNNER_TEMP/archive-check/inboxctl.app/Contents/Info.plist")" = "$RELEASE_VERSION"
+          codesign --verify --strict --deep --verbose=2 "$RUNNER_TEMP/archive-check/inboxctl.app"
+          spctl --assess --type exec -vv "$RUNNER_TEMP/archive-check/inboxctl.app"
+          # Extracted the way a person extracts it, with `unzip` as well as `ditto`:
+          # `unzip` knows nothing of AppleDouble entries and writes them out
+          # as `._*` files inside the bundle, each of which breaks the
+          # resource seal on the machine that downloaded the archive. The
+          # shipped zip must carry no such entries at all.
+          unzip -q dist/inboxctl.zip -d "$RUNNER_TEMP/unzip-check"
+          stray="$(find "$RUNNER_TEMP/unzip-check" \( -name '._*' -o -name '__MACOSX' \))"
+          [[ -z "$stray" ]] || { echo "release archive carries AppleDouble entries:" >&2; echo "$stray" >&2; exit 1; }
+          codesign --verify --strict --deep --verbose=2 "$RUNNER_TEMP/unzip-check/inboxctl.app"
+          spctl --assess --type exec -vv "$RUNNER_TEMP/unzip-check/inboxctl.app"
+
+      - name: Create disk image
+        run: |
+          mv "$RUNNER_TEMP/archive-check/inboxctl.app" dist/
+          task dmg
+
+      - name: Save unsigned disk image
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-dmg-${{ needs.version.outputs.version }}
+          path: dist/inboxctl.dmg
+          overwrite: true
+          if-no-files-found: error
+
+  dmg:
+    name: Sign and notarize disk image
+    needs: [version, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - name: Check out inboxctl
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Restore unsigned disk image
+        uses: actions/download-artifact@v7
+        with:
+          name: unsigned-dmg-${{ needs.version.outputs.version }}
+          path: dist
+
+      - name: Sign, notarize and staple the disk image
+        env:
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_NOTARY_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: bash dev/sign_release.sh dist/inboxctl.dmg
+
+      - name: Checksum the stapled image
+        working-directory: dist
+        run: sha256sum inboxctl.dmg > inboxctl.dmg.sha256
 
       - name: Save the disk image
         uses: actions/upload-artifact@v7
@@ -755,34 +352,37 @@ jobs:
           overwrite: true
           if-no-files-found: error
 
-      - name: Clean up the signing and notarization keychains
-        if: always()
-        run: |
-          security delete-keychain "$RUNNER_TEMP/inboxctl-signing.keychain-db" 2>/dev/null || true
-          security delete-keychain "$RUNNER_TEMP/inboxctl-notary.keychain-db" 2>/dev/null || true
 
-          # `delete-keychain` takes the name off the search list, but a cancelled
-          # or crashed job never reaches this step and leaves one behind. Both
-          # runners on this machine share the `gh-runner` account, so they share one
-          # user-domain list, and a name left by either poisons it for the other.
-          # Prune whatever no longer exists, falling back to `login.keychain-db` if
-          # that empties the list: `security` reads an empty list as no keychains.
-          kept=()
-          while IFS= read -r entry; do
-            if [[ -n "$entry" && -e "$entry" ]]; then kept+=("$entry"); fi
-          done < <(
-            security list-keychains -d user |
-              sed -e 's/^[[:space:]]*"//' -e 's/"$//'
-          )
-          if [[ ${#kept[@]} -eq 0 ]]; then kept=(login.keychain-db); fi
-          security list-keychains -d user -s "${kept[@]}"
-          security list-keychains -s "${kept[@]}"
-          echo "keychain search list:"
-          security list-keychains -d user | sed -e 's/^/  /'
+  verify:
+    name: Verify signed disk image
+    needs: [version, dmg]
+    runs-on: macos-26
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Restore the disk image
+        uses: actions/download-artifact@v7
+        with:
+          name: inboxctl-dmg-${{ needs.version.outputs.version }}
+          path: dist
+
+      - name: Verify the disk image
+        env:
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          codesign --verify --strict --verbose=2 dist/inboxctl.dmg
+          spctl --assess --type open --context context:primary-signature -vv dist/inboxctl.dmg
+          hdiutil attach dist/inboxctl.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg-check"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$RUNNER_TEMP/dmg-check/inboxctl.app/Contents/Info.plist")" = "$RELEASE_VERSION"
+          test -L "$RUNNER_TEMP/dmg-check/Applications"
+          codesign --verify --strict --deep --verbose=2 "$RUNNER_TEMP/dmg-check/inboxctl.app"
+          spctl --assess --type exec -vv "$RUNNER_TEMP/dmg-check/inboxctl.app"
+          hdiutil detach "$RUNNER_TEMP/dmg-check"
 
   github_release:
     name: Publish GitHub release
-    needs: [version, linux, notarize, dmg]
+    needs: [version, linux, sign, dmg, verify]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
