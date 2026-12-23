@@ -627,12 +627,19 @@ impl Wizard {
             self.lookup = Lookup::Idle;
             return;
         };
+        let protocol = settings.incoming.protocol.as_str();
+        let accept_incoming = !self.was_typed(RowKey::IncomingProtocol)
+            || self.value(RowKey::IncomingProtocol) == protocol;
+        if accept_incoming {
+            self.offer(RowKey::IncomingProtocol, protocol);
+            self.offer(RowKey::IncomingHost, &settings.incoming.host);
+            self.offer(RowKey::IncomingPort, &settings.incoming.port.to_string());
+            self.offer(RowKey::IncomingSecurity, settings.incoming.security.as_str());
+            let username = if protocol == "jmap" { "" } else { &settings.incoming.username };
+            self.offer(RowKey::IncomingUsername, username);
+            self.incoming_port_typed = true;
+        }
         for (key, value) in [
-            (RowKey::IncomingProtocol, settings.incoming.protocol.as_str().to_string()),
-            (RowKey::IncomingHost, settings.incoming.host.clone()),
-            (RowKey::IncomingPort, settings.incoming.port.to_string()),
-            (RowKey::IncomingSecurity, settings.incoming.security.as_str().to_string()),
-            (RowKey::IncomingUsername, settings.incoming.username.clone()),
             (RowKey::OutgoingHost, settings.outgoing.host.clone()),
             (RowKey::OutgoingPort, settings.outgoing.port.to_string()),
             (RowKey::OutgoingSecurity, settings.outgoing.security.as_str().to_string()),
@@ -640,14 +647,7 @@ impl Wizard {
         ] {
             self.offer(key, &value);
         }
-        // The ports came with the hosts they belong to, so walking the
-        // protocol row afterwards must not move them.
-        self.incoming_port_typed = true;
         self.outgoing_port_typed = true;
-        // A JMAP session is opened with a token and no user name.
-        if settings.incoming.protocol == crate::content::email::Protocol::Jmap {
-            self.offer(RowKey::IncomingUsername, "");
-        }
         self.lookup = Lookup::Answered(lb::settings_from(settings.source.describe()));
     }
 
@@ -761,20 +761,36 @@ impl Wizard {
     /// Walks a choice row without opening its menu, and follows the port
     /// along when the protocol or the security setting is what moved.
     fn cycle(&mut self, index: usize, step: i64) {
-        let Some(row) = self.rows.get_mut(index) else { return };
-        let Field::Choice { options, chosen } = &mut row.field else { return };
+        let Some(row) = self.rows.get(index) else { return };
+        let Field::Choice { options, chosen } = &row.field else { return };
         let count = options.len() as i64;
-        *chosen = ((*chosen as i64 + step).rem_euclid(count)) as usize;
-        row.typed = true;
-        self.follow_ports(self.rows[index].key);
+        self.choose(index, (*chosen as i64 + step).rem_euclid(count) as usize);
     }
 
     fn choose(&mut self, index: usize, option: usize) {
         let Some(row) = self.rows.get_mut(index) else { return };
         let Field::Choice { options, chosen } = &mut row.field else { return };
-        if option < options.len() {
-            *chosen = option;
-            row.typed = true;
+        let Some((_, protocol)) = options.get(option) else { return };
+        let switch_jmap = row.key == RowKey::IncomingProtocol
+            && (options[*chosen].1 == "jmap") != (protocol == "jmap");
+        *chosen = option;
+        row.typed = true;
+        if switch_jmap && self.editing.is_none() {
+            let protocol = self.value(RowKey::IncomingProtocol);
+            let jmap = protocol == "jmap";
+            let address = self.value(RowKey::Address).to_string();
+            let domain = address.split_once('@').map_or("", |(_, domain)| domain);
+            let host = match self.preset() {
+                Some(preset) if preset.incoming.protocol.as_str() == protocol => {
+                    preset.incoming.host.to_string()
+                }
+                _ if jmap => domain.to_string(),
+                _ => format!("{protocol}.{domain}"),
+            };
+            self.offer(RowKey::IncomingHost, &host);
+            self.offer(RowKey::IncomingUsername, if jmap { "" } else { &address });
+            self.offer(RowKey::IncomingSecurity, "tls");
+            self.incoming_port_typed = self.was_typed(RowKey::IncomingPort);
         }
         self.follow_ports(self.rows[index].key);
     }
@@ -825,8 +841,7 @@ impl Wizard {
                 self.offer(key, &value);
             }
         }
-        // The preset's ports are the provider's own, so nothing should
-        // move them when the protocol row is walked afterwards.
+        // Keep the provider's ports until the incoming protocol changes.
         self.incoming_port_typed = true;
         self.outgoing_port_typed = true;
         // A JMAP session is opened with a token and no user name.
@@ -1242,6 +1257,12 @@ impl Wizard {
     fn fill_servers_from(&mut self, address: &str) {
         let domain = address.split('@').nth(1).unwrap_or_default().to_string();
         if domain.is_empty() {
+            return;
+        }
+        // Returning from the server step must not restore IMAP defaults.
+        if self.was_typed(RowKey::IncomingProtocol)
+            && self.value(RowKey::IncomingProtocol) == "jmap"
+        {
             return;
         }
         for key in [RowKey::IncomingUsername, RowKey::OutgoingUsername] {
@@ -2064,6 +2085,45 @@ mod tests {
     }
 
     #[test]
+    fn switching_to_jmap_keeps_imap_discovery_out_of_the_saved_account() {
+        let address = "jane@hosted.example";
+        let mut wizard = Wizard::new();
+        wizard.set_value(RowKey::Address, address);
+        continue_step(&mut wizard);
+        let answer = looked_up(crate::protocol::autoconfig::Source::Ispdb, None);
+        wizard.discovery_finished(address, Some(answer.clone()));
+        assert_eq!(wizard.value(RowKey::IncomingHost), answer.incoming.host);
+        enter(&mut wizard);
+        tap(&mut wizard, NamedKey::ArrowDown);
+        enter(&mut wizard);
+        wizard.discovery_finished(address, Some(answer));
+
+        continue_step(&mut wizard);
+        continue_step(&mut wizard);
+        let WizardAction::Finish(draft) = enter(&mut wizard) else {
+            panic!("the review step finishes");
+        };
+        let dir = std::env::temp_dir().join(format!("inboxctl-jmap-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("config.toml");
+        crate::shared::config_file::write_atomically(&path, &draft.toml).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+
+        let config = crate::settings::config::Config::from_user_toml(&saved).unwrap();
+        let mut reopened = Wizard::over(&config.accounts);
+        tap(&mut reopened, NamedKey::ArrowDown);
+        enter(&mut reopened);
+        continue_step(&mut reopened);
+        assert_eq!(reopened.value(RowKey::IncomingProtocol), "jmap");
+        assert_eq!(reopened.value(RowKey::IncomingHost), address.split_once('@').unwrap().1);
+        assert_eq!(reopened.value(RowKey::IncomingPort), default_port("jmap", "tls").to_string());
+        assert_eq!(reopened.value(RowKey::IncomingSecurity), "tls");
+        assert!(reopened.value(RowKey::IncomingUsername).is_empty());
+    }
+
+    #[test]
     fn a_port_nobody_typed_follows_the_protocol_and_a_typed_one_stays() {
         let mut wizard = Wizard::new();
         wizard.set_value(RowKey::Address, "jane@example.com");
@@ -2076,9 +2136,14 @@ mod tests {
         let followed = wizard.value(RowKey::IncomingPort).to_string();
         assert_ne!(followed, opened_on);
 
-        wizard.set_value(RowKey::IncomingPort, "10993");
-        wizard.incoming_port_typed = true;
+        tap(&mut wizard, NamedKey::ArrowDown);
+        tap(&mut wizard, NamedKey::ArrowDown);
+        wizard.set_value(RowKey::IncomingPort, "");
+        type_in(&mut wizard, "10993");
+        tap(&mut wizard, NamedKey::ArrowUp);
+        tap(&mut wizard, NamedKey::ArrowUp);
         tap(&mut wizard, NamedKey::ArrowRight);
+        assert_eq!(wizard.value(RowKey::IncomingProtocol), "pop3");
         assert_eq!(wizard.value(RowKey::IncomingPort), "10993");
     }
 
