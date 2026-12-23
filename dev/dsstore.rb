@@ -242,7 +242,8 @@ module DSStore
         xml << "<key>#{key}</key>" << element(value)
       end
       xml << "</dict></plist>\n"
-      IO.popen(%w[plutil -convert binary1 -o - -], "r+b") do |plutil|
+      command = RUBY_PLATFORM.include?("linux") ? %w[plistutil -f bin] : %w[plutil -convert binary1 -o - -]
+      IO.popen(command, "r+b") do |plutil|
         plutil.write(xml)
         plutil.close_write
         plutil.read

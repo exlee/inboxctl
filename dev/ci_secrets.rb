@@ -2,7 +2,7 @@
 
 # What the release workflow needs from GitHub, put there from this machine.
 #
-# The signing certificate, the notary key and the R2 token live in 1Password
+# The signing certificate and the notary key live in 1Password
 # and nowhere else, in a single item whose fields are named after the secrets
 # themselves; `task ci:secrets` reads them with the `op` CLI and writes them
 # into the repository's `production` environment with `gh`. GitHub never holds
@@ -46,10 +46,6 @@ CI_SECRETS = {
   "APPLE_NOTARY_KEY_P8_BASE64" => :file,
   "APPLE_NOTARY_KEY_ID" => :text,
   "APPLE_NOTARY_ISSUER_ID" => :text,
-  # A Cloudflare API token with Account / Workers R2 Storage / Edit on the
-  # account that holds the `inboxctl` bucket, and that account's ID.
-  "CLOUDFLARE_API_TOKEN" => :text,
-  "CLOUDFLARE_ACCOUNT_ID" => :text,
 }.freeze
 
 # The throwaway keychain CI imports the certificate into needs a password;

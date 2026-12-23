@@ -75,7 +75,8 @@ end
 # A binary plist as a hash, through plutil's XML form: JSON has no place
 # for the alias bytes.
 def plist(bytes)
-  xml = IO.popen(%w[plutil -convert xml1 -o - -], "r+") do |io|
+  command = RUBY_PLATFORM.include?("linux") ? %w[plistutil -f xml] : %w[plutil -convert xml1 -o - -]
+  xml = IO.popen(command, "r+") do |io|
     io.write(bytes)
     io.close_write
     io.read

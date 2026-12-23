@@ -23,67 +23,86 @@ env:
   RELEASE_SERIES: "1.0"
 
 jobs:
-  rust_gate:
-    name: Hash the checked sources
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+  rust:
     permissions:
       contents: read
-    outputs:
-      passed: ${{ steps.marker.outputs.cache-hit }}
-      key: ${{ steps.key.outputs.key }}
+    uses: ./.github/workflows/rust-checks.yml
+
+  linux:
+    name: Build for Linux
+    needs: version
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      TARGET: x86_64-unknown-linux-gnu
+      # The glibc of Debian 11 and Ubuntu 20.04. Zig links against this
+      # version whatever the runner has.
+      GLIBC: "2.31"
+    defaults:
+      run:
+        shell: bash
     steps:
-      - name: Check out the checked sources
+      - name: Check out inboxctl
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      # Everything `cargo test` and `cargo clippy` read, plus the workflow
-      # that runs them. A release whose hash a previous run already vouched
-      # for skips both, a release rebuilt for packaging or workflow changes
-      # re-tests nothing it already tested.
-      - name: Hash the sources the Rust checks read
-        id: key
-        run: echo "key=rust-checks-passed-${{ hashFiles('src/**', 'crates/**', 'tests/**', 'assets/**', 'docs/**', 'themes/**', 'config.toml', 'LICENSE', 'Cargo.toml', 'Cargo.lock', 'dev/release.rb', 'dev/dsstore.rb', 'dev/test/**', 'dev/ci_secrets.rb', '.github/workflows/rust-checks.yml') }}" >> "$GITHUB_OUTPUT"
+      - name: Show preinstalled Rust toolchain
+        run: rustc --version --verbose
 
-      - name: Look for a marker from a passing run
-        id: marker
-        uses: actions/cache/restore@v6
+      - name: Restore Rust dependencies and release build outputs
+        uses: Swatinem/rust-cache@v2
         with:
-          path: rust-checks-passed
-          key: ${{ steps.key.outputs.key }}
-          lookup-only: true
+          shared-key: inboxctl
+          key: linux
+          cache-bin: false
 
-  rust:
-    name: Rust
-    needs: rust_gate
-    if: needs.rust_gate.outputs.passed != 'true'
-    # The same lane master's checks run in, taken by cancelling whatever CI has
-    # in it: the runner belongs to the release. Releases themselves never race
-    # here, the run-level group above keeps a second one pending.
-    concurrency:
-      group: rust-checks-trunk
-      cancel-in-progress: true
-    uses: ./.github/workflows/rust-checks.yml
-    secrets: inherit
+      - name: Install Zig and cargo-zigbuild
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install --quiet cargo-zigbuild==0.25.1 ziglang==0.17.1
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
 
-  rust_mark:
-    name: Record the passing checks
-    needs: [rust_gate, rust]
-    if: needs.rust.result == 'success'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - name: Write the marker
-        run: echo "run $GITHUB_RUN_ID" > rust-checks-passed
+      - name: Stamp release version
+        env:
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
+        run: ruby dev/stamp_version.rb "$RELEASE_VERSION"
 
-      - name: Save the marker under the source hash
-        uses: actions/cache/save@v6
+      - name: Build
+        run: cargo zigbuild --release --locked --bin inboxctl --bin inboxctl-cli --target "$TARGET.$GLIBC"
+
+      - name: Check the glibc version the binaries need
+        run: |
+          for binary in inboxctl inboxctl-cli; do
+            newest="$(objdump -T "target/$TARGET/release/$binary" | grep -oE 'GLIBC_[0-9.]+' | cut -d _ -f 2 | sort -uV | tail -n 1)"
+            echo "$binary needs glibc $newest"
+            [[ "$(printf '%s\n' "$newest" "$GLIBC" | sort -V | tail -n 1)" == "$GLIBC" ]]
+            readelf -d "target/$TARGET/release/$binary" | grep NEEDED
+          done
+
+      # Without a command the tool prints its usage and exits with 2.
+      - name: Start the command-line tool
+        run: |
+          status=0
+          "target/$TARGET/release/inboxctl-cli" || status=$?
+          [[ $status -eq 2 ]]
+
+      - name: Pack
+        run: |
+          mkdir -p dist
+          tar -C "target/$TARGET/release" -czf dist/inboxctl-linux-x86_64.tar.gz inboxctl inboxctl-cli
+
+          (cd dist && sha256sum inboxctl-linux-x86_64.tar.gz > inboxctl-linux-x86_64.tar.gz.sha256)
+
+      - name: Save archive
+        uses: actions/upload-artifact@v7
         with:
-          path: rust-checks-passed
-          key: ${{ needs.rust_gate.outputs.key }}
+          name: inboxctl-linux-x86_64
+          path: dist/inboxctl-linux-x86_64.tar.gz*
+          compression-level: 0
+          if-no-files-found: error
 
   version:
     name: Assign version
@@ -189,16 +208,7 @@ jobs:
 
   sign:
     name: Developer ID sign
-    needs: [rust_gate, rust, version, build]
-    # A skipped `rust` is only as good as the reason it was skipped: the gate
-    # having a marker from a run that passed these exact sources. Anything
-    # else, a failure, a cancellation, still stops the release here.
-    if: >-
-      !cancelled() &&
-      needs.version.result == 'success' &&
-      needs.build.result == 'success' &&
-      (needs.rust.result == 'success' ||
-       (needs.rust.result == 'skipped' && needs.rust_gate.outputs.passed == 'true'))
+    needs: [rust, linux, version, build]
     runs-on: macos-26
     timeout-minutes: 15
     environment: production
@@ -414,14 +424,6 @@ jobs:
   notarize:
     name: Notarize and staple
     needs: [version, sign]
-    # Spelled out on this job and every one below it: the implicit `success()`
-    # demands success from every job in the transitive `needs` chain, so the
-    # gate skipping `rust` would silently skip the whole tail of the release.
-    # What each job requires is its direct needs.
-    if: >-
-      !cancelled() &&
-      needs.version.result == 'success' &&
-      needs.sign.result == 'success'
     runs-on: macos-26
     timeout-minutes: 45
     environment: production
@@ -778,108 +780,9 @@ jobs:
           echo "keychain search list:"
           security list-keychains -d user | sed -e 's/^/  /'
 
-  upload_r2:
-    name: Upload to downloads.inboxctl.com
-    needs: [version, notarize, dmg]
-    if: >-
-      !cancelled() &&
-      needs.version.result == 'success' &&
-      needs.notarize.result == 'success' &&
-      needs.dmg.result == 'success'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    environment:
-      name: production
-      url: ${{ env.DOWNLOADS_URL }}/inboxctl.dmg
-    permissions:
-      contents: read
-    env:
-      R2_BUCKET: ${{ vars.DOWNLOADS_BUCKET || 'inboxctl' }}
-      DOWNLOADS_URL: ${{ vars.DOWNLOADS_URL || 'https://downloads.inboxctl.com' }}
-      WRANGLER_VERSION: "4.81.0"
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Check out the upload plan
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Restore finished release
-        uses: actions/download-artifact@v7
-        with:
-          name: inboxctl-release-${{ needs.version.outputs.version }}
-          path: dist
-
-      - name: Restore the disk image
-        uses: actions/download-artifact@v7
-        with:
-          name: inboxctl-dmg-${{ needs.version.outputs.version }}
-          path: dist
-
-      - name: Restore Wrangler package cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.npm
-          key: ${{ runner.os }}-wrangler-${{ env.WRANGLER_VERSION }}
-
-      # Immutable `releases/v<version>/` objects first, then the current
-      # aliases the website links to; dev/release.rb lays the order out and
-      # dev/test/release_test.rb checks it. A failure part way leaves the
-      # versioned objects in place and the aliases pointing at the previous
-      # release, never at a half-uploaded one.
-      - name: Upload immutable and current objects
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          RELEASE_VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
-            [[ -n "${!name}" ]] || { echo "Missing production secret: $name (task ci:secrets)" >&2; exit 1; }
-          done
-          ruby -r./dev/release -e '
-            artifacts = { "inboxctl.zip" => "application/zip", "inboxctl.dmg" => "application/x-apple-diskimage" }
-            Release.r2_uploads(bucket: ENV.fetch("R2_BUCKET"), version: ENV.fetch("RELEASE_VERSION"), artifacts: artifacts).each do |argv|
-              puts argv[4]
-              system("npx", "--yes", "wrangler@#{ENV.fetch("WRANGLER_VERSION")}", *argv.drop(1)) or abort "upload of #{argv[4]} failed"
-            end
-          '
-
-      - name: Verify the public downloads
-        env:
-          RELEASE_VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          for name in inboxctl.zip inboxctl.dmg; do
-            expected="$(cut -d ' ' -f 1 "dist/$name.sha256")"
-            for key in "releases/v$RELEASE_VERSION/$name" "$name"; do
-              # The query keeps a copy cached before this upload out of the
-              # answer; the object itself is what the alias must serve now.
-              actual="$(curl --fail --location --retry 3 --retry-all-errors "${DOWNLOADS_URL%/}/$key?run=$GITHUB_RUN_ID" | sha256sum | cut -d ' ' -f 1)"
-              [[ "$actual" == "$expected" ]] || { echo "downloads checksum mismatch for $key" >&2; exit 1; }
-              echo "$key matches its published checksum"
-            done
-          done
-          {
-            echo "## Downloads"
-            echo
-            for name in inboxctl.dmg inboxctl.zip; do
-              echo "[$name](${DOWNLOADS_URL%/}/releases/v$RELEASE_VERSION/$name) \`$(cut -d ' ' -f 1 "dist/$name.sha256")\`"
-              echo
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
-
   github_release:
     name: Publish GitHub release
-    # The tag is deliberately last: nothing advertises a release whose
-    # artifacts did not all verify or reach the downloads bucket.
-    needs: [version, notarize, dmg, upload_r2]
-    if: >-
-      !cancelled() &&
-      needs.version.result == 'success' &&
-      needs.notarize.result == 'success' &&
-      needs.dmg.result == 'success' &&
-      needs.upload_r2.result == 'success'
+    needs: [version, linux, notarize, dmg]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -896,6 +799,12 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           name: inboxctl-dmg-${{ needs.version.outputs.version }}
+          path: dist
+
+      - name: Restore Linux archive
+        uses: actions/download-artifact@v7
+        with:
+          name: inboxctl-linux-x86_64
           path: dist
 
       - name: Create or finish GitHub release
@@ -906,6 +815,8 @@ jobs:
         run: |
           tag="v$RELEASE_VERSION"
           assets=(
+            "dist/inboxctl-linux-x86_64.tar.gz#inboxctl $RELEASE_VERSION for Linux (x86_64)"
+            "dist/inboxctl-linux-x86_64.tar.gz.sha256#SHA-256 checksum of the Linux archive"
             "dist/inboxctl.dmg#inboxctl $RELEASE_VERSION for macOS (disk image)"
             "dist/inboxctl.dmg.sha256#SHA-256 checksum of the disk image"
             "dist/inboxctl.zip#inboxctl $RELEASE_VERSION for macOS (archive)"

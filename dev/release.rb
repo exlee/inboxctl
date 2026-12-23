@@ -93,39 +93,6 @@ module Release
     cargo_toml.sub(package_version_pattern) { "#{Regexp.last_match(1)}#{version}#{Regexp.last_match(3)}" }
   end
 
-  # Where a release goes on R2, as wrangler invocations.
-  #
-  # Every artifact is written twice. `releases/v<version>/<name>` is
-  # immutable: nothing is ever written over it, so it is cached for a year
-  # and the version's URL stays good for as long as the bucket exists.
-  # `<name>` at the bucket root is the current release, the object the
-  # website links to; it is rewritten by every release and cached briefly,
-  # so a download started minutes after a release gets the new one.
-  #
-  # `artifacts` maps a file in `dist/` to its media type. Each returns as an
-  # argv array, wrangler's own name first, ready for `system(*argv)`.
-  R2_IMMUTABLE = "public,max-age=31536000,immutable"
-  R2_CURRENT = "public,max-age=300"
-
-  def r2_uploads(bucket:, version:, artifacts:, dist: "dist")
-    version.to_s.match?(VERSION) or raise ArgumentError, "#{version.inspect} is not MAJOR.MINOR.PATCH"
-    artifacts.flat_map do |name, content_type|
-      [["releases/v#{version}/#{name}", R2_IMMUTABLE], [name, R2_CURRENT]].flat_map do |key, cache|
-        [
-          r2_put(bucket, key, "#{dist}/#{name}", content_type, cache, disposition: "attachment;filename=#{name}"),
-          r2_put(bucket, "#{key}.sha256", "#{dist}/#{name}.sha256", "text/plain", cache),
-        ]
-      end
-    end
-  end
-
-  def r2_put(bucket, key, file, content_type, cache_control, disposition: nil)
-    argv = ["wrangler", "r2", "object", "put", "#{bucket}/#{key}", "--file", file,
-            "--content-type", content_type, "--cache-control", cache_control]
-    argv += ["--content-disposition", disposition] if disposition
-    argv + ["--remote", "--force"]
-  end
-
   # Cargo.lock with the version of package `name` replaced. The lock file
   # lists every package as `[[package]]` followed by `name` and `version`
   # lines, in that order.

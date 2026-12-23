@@ -16,18 +16,15 @@ it:
    picture behind it (`assets/dmg-background@2x.png`) and where the two
    icons sit are a `.DS_Store` written by `dev/dsstore.rb`, so no Finder
    and no login session is needed on the runner;
-5. the upload job writes both artifacts and their checksums to the R2
-   bucket behind `https://downloads.inboxctl.com`: immutable
-   `releases/vMAJOR.MINOR.PATCH/` objects first, then the `inboxctl.dmg` and
-   `inboxctl.zip` aliases the website links to, and reads each back to
-   compare its checksum;
-6. the last job creates `vMAJOR.MINOR.PATCH` and the GitHub Release with
-   both artifacts.
+5. the last job publishes the Mac ZIP and DMG, the Linux archive and their
+   checksums on GitHub Releases.
 
 Use **Re-run failed jobs**, not **Re-run all jobs**: stage artifacts stay on
 the run, so a failed notarization starts from the signed app, with no rebuild.
 
-Every job runs on a GitHub-hosted runner.
+Add the CI label to a pull request to run tests and Clippy on Linux.
+Release pushes also run both checks. Only the Mac build, signing,
+notarization and disk image jobs use macOS.
 
 ## Versions
 
@@ -51,7 +48,7 @@ what ships.
 
 ### Secrets, from 1Password
 
-The certificate, the notary key and the R2 token live in the **Inboxctl**
+The certificate and the notary key live in the **Inboxctl**
 vault, in one item titled `CI Secrets`. Every field is named after the
 secret it becomes, so each one reads as `op://Inboxctl/CI Secrets/<NAME>`;
 the two file fields are attachments renamed to match.
@@ -63,8 +60,6 @@ the two file fields are attachments renamed to match.
 | `APPLE_NOTARY_KEY_P8_BASE64` | file | The App Store Connect **Team API key**, which Apple offers once. |
 | `APPLE_NOTARY_KEY_ID` | text | The key ID App Store Connect shows. |
 | `APPLE_NOTARY_ISSUER_ID` | text | The issuer UUID under Users and Access > Integrations. |
-| `CLOUDFLARE_API_TOKEN` | text | A custom API token with **Account / Workers R2 Storage / Edit** on the account that holds the `inboxctl` bucket. |
-| `CLOUDFLARE_ACCOUNT_ID` | text | That Cloudflare account's ID. |
 
 The key and the certificate must belong to the same Apple team, the one
 `PROD_IDENTITY` in `Taskfile.yml` names.
@@ -76,8 +71,6 @@ op item create --vault Inboxctl --category "Secure Note" --title "CI Secrets" \
   "APPLE_CERTIFICATE_PASSWORD[password]=THE-EXPORT-PASSWORD" \
   "APPLE_NOTARY_KEY_ID[text]=XXXXXXXXXX" \
   "APPLE_NOTARY_ISSUER_ID[text]=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" \
-  "CLOUDFLARE_API_TOKEN[password]=..." \
-  "CLOUDFLARE_ACCOUNT_ID[text]=..." \
   "APPLE_CERTIFICATE_P12_BASE64[file]=/path/to/certificate.p12" \
   "APPLE_NOTARY_KEY_P8_BASE64[file]=/path/to/AuthKey_XXXXXXXXXX.p8"
 ```
@@ -114,15 +107,6 @@ nowhere. Re-run the task after rotating anything in the vault.
 
 `OP_VAULT=`, `OP_ITEM=`, `GH_REPOSITORY=` and `GH_ENVIRONMENT=` override the
 defaults.
-
-### The downloads bucket
-
-The R2 bucket is `inboxctl`, with `downloads.inboxctl.com` connected under
-**R2 > inboxctl > Settings > Custom Domains** and showing **Active**. The
-repository variables `DOWNLOADS_BUCKET` and `DOWNLOADS_URL` override the
-name and the origin; unset, the workflow uses those two. Nothing else is
-configured on the bucket: the objects carry their own media type, file name
-and cache lifetime, set by the upload.
 
 ### The signing canary
 

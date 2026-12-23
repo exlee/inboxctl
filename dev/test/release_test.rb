@@ -91,51 +91,6 @@ class ReleaseTest < Minitest::Test
     assert_raises(ArgumentError) { Release.check(nil, MANIFEST) }
   end
 
-  ARTIFACTS = { "inboxctl.zip" => "application/zip", "inboxctl.dmg" => "application/x-apple-diskimage" }.freeze
-
-  def test_r2_uploads_write_every_artifact_and_checksum_as_immutable_and_current
-    keys = Release.r2_uploads(bucket: "b", version: "1.0.4", artifacts: ARTIFACTS).map { |argv| argv[4] }
-    ARTIFACTS.each_key do |name|
-      assert_includes keys, "b/releases/v1.0.4/#{name}"
-      assert_includes keys, "b/releases/v1.0.4/#{name}.sha256"
-      assert_includes keys, "b/#{name}"
-      assert_includes keys, "b/#{name}.sha256"
-    end
-    assert_equal ARTIFACTS.size * 4, keys.size
-    assert_equal keys.uniq, keys
-  end
-
-  def test_r2_uploads_cache_versioned_objects_longer_than_current_ones
-    uploads = Release.r2_uploads(bucket: "b", version: "1.0.4", artifacts: ARTIFACTS)
-    ages = uploads.to_h { |argv| [argv[4], argv[argv.index("--cache-control") + 1][/max-age=(\d+)/, 1].to_i] }
-    versioned, current = ages.partition { |key, _| key.start_with?("b/releases/") }
-    assert versioned.all? { |_, age| age >= 365 * 24 * 3600 }, "versioned objects are cached for at least a year"
-    assert current.all? { |_, age| age <= 3600 }, "current objects are cached for at most an hour"
-    assert uploads.select { |argv| argv[4].start_with?("b/releases/") }.all? { |argv| argv.include?("--remote") }
-  end
-
-  def test_r2_uploads_write_the_versioned_object_before_its_current_alias
-    keys = Release.r2_uploads(bucket: "b", version: "1.0.4", artifacts: ARTIFACTS).map { |argv| argv[4] }
-    ARTIFACTS.each_key do |name|
-      assert_operator keys.index("b/releases/v1.0.4/#{name}"), :<, keys.index("b/#{name}")
-    end
-  end
-
-  def test_r2_uploads_name_the_file_a_browser_saves_and_type_each_object
-    uploads = Release.r2_uploads(bucket: "b", version: "1.0.4", artifacts: ARTIFACTS, dist: "out")
-    archive = uploads.find { |argv| argv[4] == "b/inboxctl.zip" }
-    assert_equal "out/inboxctl.zip", archive[archive.index("--file") + 1]
-    assert_equal "application/zip", archive[archive.index("--content-type") + 1]
-    assert_equal "attachment;filename=inboxctl.zip", archive[archive.index("--content-disposition") + 1]
-    checksum = uploads.find { |argv| argv[4] == "b/inboxctl.zip.sha256" }
-    assert_equal "text/plain", checksum[checksum.index("--content-type") + 1]
-    refute_includes checksum, "--content-disposition"
-  end
-
-  def test_r2_uploads_reject_a_malformed_version
-    assert_raises(ArgumentError) { Release.r2_uploads(bucket: "b", version: "v1.0.4", artifacts: ARTIFACTS) }
-  end
-
   def test_a_workspace_table_before_the_package_leaves_the_version_readable
     workspace = "[workspace]\nmembers = [\"crates/one\"]\n\n[workspace.package]\nversion = \"9.9.9\"\n\n"
     manifest = workspace + MANIFEST

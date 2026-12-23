@@ -12,7 +12,7 @@ env:
 jobs:
   test:
     name: Tests
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     defaults:
       run:
@@ -33,6 +33,12 @@ jobs:
           key: test
           cache-bin: false
 
+      - name: Install release test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libplist-utils ruby-full
+          gem install --user-install --no-document minitest rexml
+
       # Every file in dev/test, so a helper test added later is run without
       # anyone remembering to name it here.
       - name: Test the release helpers
@@ -47,7 +53,7 @@ jobs:
 
   clippy:
     name: Clippy
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     defaults:
       run:
