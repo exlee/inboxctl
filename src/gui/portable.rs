@@ -114,6 +114,7 @@ pub mod open_panel {
 
     /// Without a panel to ask with, the files land in the Downloads
     /// folder.
+    #[cfg_attr(test, allow(dead_code))]
     pub fn directory(_message: &str) -> Option<PathBuf> {
         crate::content::downloads::folder()
     }

@@ -18,6 +18,8 @@
 //! WebKit has actually committed, so a caller that has nothing on screen
 //! yet can wait for the page instead of revealing the one before it.
 
+#![cfg_attr(not(target_os = "macos"), expect(dead_code))]
+
 use std::borrow::Cow;
 use std::ops::Range;
 
